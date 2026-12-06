@@ -1,4 +1,4 @@
-MARKET CAP v0.23.1
+MARKET CAP v0.23.2
 
 Open index.html in a modern browser to play. Keep engine.js, ui.js and shell.js beside it. Progress saves in the browser and keeps the v0.13 save format, so existing games carry over. Profile has portable save export and import.
 

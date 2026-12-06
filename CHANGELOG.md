@@ -1,10 +1,10 @@
 # Changelog
 
-## v0.23.1 - Playtest readiness
+## v0.23.2 - Playtest readiness (includes v0.23.1)
 - `crash.js` loads first. Any uncaught error, failed script load, or out-of-date file shows a "Something broke" screen with Reload, Copy report, and Download my save buttons.
 - Footer "Report a problem" link opens the same report form at any time.
 - Script tags carry `?v=0.23.1` so returning players never mix old and new files. Bump this string every release.
-- `FEEDBACK_URL` at the top of `crash.js` adds a "Send to developer" link when set.
+- "Send to developer" button posts the message, optional email and report (never the save) to the Formspree form `FEEDBACK_ENDPOINT` in `crash.js`.
 - Added PLAYTEST.md (hosting steps and tester message).
 
 ## v0.23 delegation, private funds and the end of the story
