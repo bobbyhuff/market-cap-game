@@ -1,6 +1,6 @@
 /* Market Cap crash screen and problem reports. Loads first, depends on nothing else. */
 (function(){
-  var VERSION='0.23.2';
+  var VERSION='0.24';
   // Reports are sent only when the player presses "Send to developer". Formspree forwards them to the developer's inbox.
   var FEEDBACK_ENDPOINT='https://formspree.io/f/mgaonzrq';
   var errors=[],shown=false;

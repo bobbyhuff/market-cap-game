@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.24 - Firm statements, simpler sales desk, new markets, real estate depth
+- **Firm audit and itemised statements.** Every month the firm now produces a statement: management fees, performance fees, other income, then owner pay, salaries, marketing, commissions, retainers, rent, interest and other costs, with opening and closing cash reconciled. An Audit card explains "profitable on paper but losing money": the old "profit at today's size" ignored owner pay, marketing, commissions and retainers, and fees owed by a fully invested fund can pile up unpaid. CSV download included.
+- **Sales desk reworked.** Pitching never stops until you close the fund to outside money. The desk also upsells existing investors who have room. One budget setting, plain-language results.
+- **Fund launch screen redesigned** into clear steps with summary and checks.
+- **Markets.** Index fund (MCX), sector and broad ETFs, bonds, gold, oil, real estate ETF, and crypto (trades every day, hack risk, optional cold storage). Options: buy calls and puts, sell covered calls and cash-secured puts, cash-settled at expiry. Personal account only. Uses its own random stream so old seeds do not shift.
+- **Real estate.** Eight property kinds (houses, apartments, retail, office, industrial, storage, mixed-use), lease terms and NNN reimbursements, loan types (30/15-year fixed, 5/1 ARM, interest-only with balloon), PMI, debt-service-coverage lending for commercial, inspections, refinance with cash out, renovation projects, development (land, approval, construction draws, overruns), rent control, regional cap rates tied to interest rates, depreciation, annual rental tax with loss carryforward, depreciation recapture on sale. New screens: Portfolio, Find deals, Develop, Statements, Markets. Monthly per-property statements with CSV.
+- Fixed: setting rent or evicting no longer advances the calendar a day.
+- Saves from v0.13 on load unchanged; new fields are created lazily.
+
 ## v0.23.2 - Playtest readiness (includes v0.23.1)
 - `crash.js` loads first. Any uncaught error, failed script load, or out-of-date file shows a "Something broke" screen with Reload, Copy report, and Download my save buttons.
 - Footer "Report a problem" link opens the same report form at any time.

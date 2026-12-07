@@ -1446,6 +1446,346 @@ afterRender=function(){
   }
 };
 
+/* ---------- v0.24: firm statements, audit and the simpler sales desk ---------- */
+function downloadStatements(){
+  let csv=E.statementCsv(s);if(!csv)return toast('Nothing yet','No statements have been produced.','warn');
+  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='firm-statements.csv';document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),500);
+}
+function firmAuditHtml(f,a){
+  let col={red:'loss',amber:'',green:'',blue:''};
+  return `<div class="card" style="margin-top:12px"><div class="card-h"><h2>Audit</h2><span class="pill ${a.net<0?'red':'blue'}">${a.net<0?'Losing money':'Healthy'}</span></div>`+
+   (a.find.length?a.find.map(x=>`<div class="notice ${x.level==='red'?'loss':''}" style="margin:8px 0"><b>${esc(x.title)}</b><br><span style="font-size:13px">${esc(x.text)}</span></div>`).join(''):'<p class="muted">Nothing unusual. Statements below itemise every dollar.</p>')+
+   `<small class="muted">Revenue is fees the fund actually paid the firm. Costs are what the firm incurred, including bills it has not yet paid. Trading costs are paid by the fund and show up as a lower return for investors, so they appear as a memo line.</small></div>`;
+}
+function firmStatementsHtml(f,a){
+  let ms=a.months.slice(-6).reverse();if(!ms.length)return `<h2 style="margin-top:18px">Statements</h2><p class="muted">The first monthly statement arrives after 30 days.</p>`;
+  let rl=[...new Set(ms.flatMap(m=>Object.keys(m.items?.rev||{})))],xl=[...new Set(ms.flatMap(m=>Object.keys(m.items?.exp||{})))].sort((x,y)=>(a.exp[y]||0)-(a.exp[x]||0));
+  let head=['Line',...ms.map(m=>dateLabel(m.day)),'Last 12 months'],R=[],money0=v=>v?money(v):'<span class="muted">·</span>';
+  let sec=t=>R.push([`<b>${t}</b>`,...ms.map(()=>''),'']);
+  sec('Revenue');for(const k of rl)R.push([esc(k),...ms.map(m=>money0(m.items?.rev?.[k]||0)),money0(a.rev[k]||0)]);
+  R.push(['<b>Total revenue</b>',...ms.map(m=>`<b>${money(m.rev)}</b>`),`<b>${money(a.rT)}</b>`]);
+  sec('Costs');for(const k of xl)R.push([esc(k),...ms.map(m=>money0(m.items?.exp?.[k]||0)),money0(a.exp[k]||0)]);
+  if(ms.some(m=>!m.items))R.push(['Not itemised (older months)',...ms.map(m=>m.items?'<span class="muted">·</span>':money(m.exp)),money0(a.exp['Not itemised (older months)']||0)]);
+  R.push(['<b>Total costs</b>',...ms.map(m=>`<b>${money(m.exp)}</b>`),`<b>${money(a.eT)}</b>`]);
+  R.push(['<b>Profit or loss</b>',...ms.map(m=>`<span class="${cls(m.rev-m.exp)}"><b>${signed(m.rev-m.exp)}</b></span>`),`<span class="${cls(a.net)}"><b>${signed(a.net)}</b></span>`]);
+  sec('Cash and memo lines');
+  R.push(['Firm cash at month end',...ms.map(m=>m.close==null?'':money(m.close)),'']);
+  R.push(['You moved in or (out)',...ms.map(m=>m.items?money0(m.move):''),'']);
+  R.push(['Bills added to unpaid',...ms.map(m=>m.items?money0(m.dArr):''),'']);
+  if(ms.some(m=>Math.abs(m.other||0)>=1))R.push(['Other cash movements',...ms.map(m=>m.items?money0(m.other):''),'']);
+  R.push(['Fund trading costs (paid by the fund)',...ms.map(m=>m.items?money0(m.tradeCost):''),money0(a.tradeCost)]);
+  R.push(['Fees the fund owes and has not paid',...ms.map(m=>m.items?money0(m.feeOwed):''),'']);
+  return `<div class="card-h" style="margin-top:18px"><h2 style="margin:0">Itemised statements</h2><span>${btn('Download all (CSV)','downloadStatements()')}</span></div><div style="overflow-x:auto">${table(head,R)}</div><small class="muted">A statement is also mailed to your inbox each month. Opening cash plus revenue, less costs paid, plus what you moved in or out, equals closing cash.</small>`;
+}
+const _fundFirm24=fundFirm;
+fundFirm=function(f){
+  let h=_fundFirm24(f),a=E.fundAudit(s,12),tier=E.fundTier(f);
+  let i=h.indexOf('<div class="card"><h2>The business</h2>');
+  if(i>=0){let j=h.indexOf('</p></div>',i);if(j>=0){
+    let card=`<div class="card"><h2>The business</h2>${row('Fee income at today’s size',money(a.feeNow*12)+' / year')}${row('Recurring costs at today’s size',money(a.recurring*12)+' / year')}<div class="muted" style="font-size:12.5px;margin:-2px 0 6px">Platform ${money(tier.cost)} · staff ${money(E.staffCostYear(f))}${f.pay?.monthly?` · your pay and tax ${money(f.pay.monthly*1.0765*12)}`:''}${a.variable?` · marketing and commissions ~${money(a.variable*12)}`:''}</div>${row('Run-rate profit',`<span class="${cls(a.run)}">${signed(a.run*12)}</span> / year`)}${row('Break-even outside money',Number.isFinite(a.breakeven)?money(a.breakeven):'Needs a fee')+row('You have',money(a.outside))}${row('Revenue, last 12 months',money(a.rT))+row('Costs, last 12 months',money(a.eT))+row('Net, last 12 months',`<span class="${cls(a.net)}">${signed(a.net)}</span>`)}${f.perfPaid?row('Performance fees, lifetime',money(f.perfPaid)):''}${a.feeOwed>1?row('Fees owed by the fund, unpaid',`<span class="loss">${money(a.feeOwed)}</span>`):''}${a.billsOwed>0?row('Unpaid firm bills',`<span class="loss">${money(a.billsOwed)}</span>`):''}<p class="muted" style="font-size:12.5px">The firm earns fees, pays every cost, and its cash counts toward your net worth. You cannot spend it until you pay it out.</p></div>`;
+    h=h.slice(0,i)+card+h.slice(j+'</p></div>'.length)}}
+  let mk='<h2 style="margin-top:18px">Monthly results</h2>',k=h.indexOf(mk);
+  if(k>=0){let e=h.indexOf('</table>',k);if(e>=0)h=h.slice(0,k)+firmAuditHtml(f,a)+firmStatementsHtml(f,a)+h.slice(e+8)}
+  else h+=firmAuditHtml(f,a)+firmStatementsHtml(f,a);
+  return h;
+};
+function fundSalesSave(){
+  let r=E.fundSetSales(s,{auto:$('sdAuto').checked,level:$('sdLevel').value,minTicket:+$('sdMin').value||0,budget:0});
+  if(!r.ok)return toast('Not saved',r.text,'warn');fundNote=r.text;toast('Sales desk',r.text,'info');render();
+}
+function salesDeskCard(f){
+  let q=E.pitchQuota(s,f),sl=E.salesInit(f),ready=E.readyProspects(s,f).length,rp=sl.rep;
+  if(q<=0)return `<div class="card" style="margin-top:12px"><h2>Sales desk</h2><p class="muted" style="margin:0">Hire a salesperson on the Firm tab. They pitch every lead as soon as it is ready, look after your existing investors and ask them to add money when they have room. You only decide how much to spend on marketing.</p></div>`;
+  let lv=E.MARKET_LEVELS[sl.level]||E.MARKET_LEVELS.steady,bud=E.salesBudget(s,f);
+  return `<div class="card" style="margin-top:12px"><div class="card-h"><h2>Sales desk</h2><span class="pill ${sl.auto&&f.open?'':'gray'}">${!f.open?'Fund closed to new money':sl.auto?'Working':'Manual'}</span></div>
+  <p class="muted" style="margin-top:0">${f.open?'Your team pitches every lead the moment it is ready and keeps calling existing investors who have room to add more. It never stops while the fund is open and has room.':'The fund is closed to new money, so the desk is idle. Reopen it to resume.'}</p>
+  ${metricGrid([['Waiting to pitch',ready],['Pitched this month',rp.pitched],['Investors who added money',rp.upsold||0],['Marketing this month',money(bud)]])}
+  <div class="form2"><label>Marketing level<select id="sdLevel">${Object.entries(E.MARKET_LEVELS).map(([k,v])=>`<option value="${k}" ${k===sl.level?'selected':''}>${v.label}</option>`).join('')}</select><small class="muted">${esc(lv.desc)} About ${money(bud)} a month now.</small></label>
+  <label>Skip prospects who could invest less than ($) <small class="muted">optional</small><input id="sdMin" type="number" min="0" step="1000" value="${sl.minTicket}"></label>
+  <label class="chk"><input type="checkbox" id="sdAuto" ${sl.auto?'checked':''}> Let the sales desk handle pitching and existing investors</label></div>
+  <div class="actions">${btn('Save','fundSalesSave()',false,true)}${btn(f.open?'Close fund to new investors':'Reopen fund to new investors','fundToggleOpen()')}</div>
+  <small class="muted">Commission is 1% of a new investor’s commitment and 0.5% when an existing investor adds money. Marketing is limited to your level and never takes the firm below 120 days of costs.</small></div>`;
+}
+
+/* ---------- v0.24: guided fund launch ---------- */
+const LAUNCH_FEES=[['Friends and family','1% a year, no performance fee','1','0'],['Standard','1.5% a year, no performance fee','1.5','0'],['Hedge fund','2% a year and 20% of gains','2','20']];
+let launchStyle='Blend';
+function launchPickStyle(k){launchStyle=k;document.querySelectorAll('.opt[data-style]').forEach(x=>x.classList.toggle('sel',x.dataset.style===k));launchSum()}
+function launchPickFee(m,p){$('fnMgmt').value=m;$('fnPerf').value=p;document.querySelectorAll('.opt[data-fee]').forEach(x=>x.classList.toggle('sel',x.dataset.fee===m+'/'+p));launchSum()}
+function launchPickAmt(id,v){$(id).value=Math.round(v);launchSum()}
+function fundLaunchView(){
+  let fee=E.fundSetupFee(s),ci=s.costIndex||1,rep=(s.reputation||0),repOk=rep>=3,jobOk=!s.job,tier=E.FUND_TIERS[0],cash=s.cash,minSeed=5000;
+  let seedDef=Math.max(minSeed,Math.min(Math.round(cash*.5/1000)*1000,Math.round(25000*ci))),workDef=Math.max(0,Math.min(Math.round((cash-seedDef-fee)*.4/1000)*1000,Math.round(10000*ci)));
+  let chk=(ok,t,hint)=>`<div><span class="tick ${ok?'':'no'}">${ok?'✓':'✕'}</span><span>${t}${!ok&&hint?` <small class="muted">· ${hint}</small>`:''}</span></div>`;
+  let h=`<h1 style="margin-bottom:4px">Start your own fund</h1><p class="muted" style="max-width:760px;margin-top:0">You pool your money with outside investors and invest it. The firm earns a <b>management fee</b> on outside money each year and, if you choose, a <b>performance fee</b> on gains. Investors leave if you disappoint them, so the business rests on track record and trust.</p>`;
+  h+=`<div class="launch"><div>`;
+  h+=`<div class="card" style="margin-bottom:12px"><div class="step"><i>1</i><h3>Name and style</h3></div><label style="display:grid;gap:4px;font-size:12.5px;color:var(--muted);margin-bottom:10px">Fund name<input id="fnName" value="${esc(s.name.split(' ')[0])} Capital" maxlength="40"></label><div class="optgrid" role="radiogroup" aria-label="Fund style">${Object.entries(E.FUND_STYLES).map(([k,v])=>`<label class="opt ${k===launchStyle?'sel':''}" data-style="${esc(k)}"><input type="radio" name="fnStyle" value="${esc(k)}" ${k===launchStyle?'checked':''} onchange="launchPickStyle(this.value)"><b>${esc(k)}</b><small>${esc(v)}</small></label>`).join('')}</div></div>`;
+  h+=`<div class="card" style="margin-bottom:12px"><div class="step"><i>2</i><h3>Fees</h3></div><div class="optgrid">${LAUNCH_FEES.map(([n,d,m,p],i)=>`<label class="opt ${i===1?'sel':''}" data-fee="${m}/${p}" onclick="launchPickFee('${m}','${p}')"><b>${n}</b><small>${d}</small></label>`).join('')}</div><div class="form2" style="margin-top:8px"><label>Management fee %<input id="fnMgmt" type="number" min="0" max="3" step="0.1" value="1.5" oninput="launchSum()"></label><label>Performance fee %<input id="fnPerf" type="number" min="0" max="30" step="1" value="0" oninput="launchSum()"></label></div><small class="muted">Lower fees are easier to sell. You can change them later from the Fundraising tab.</small></div>`;
+  h+=`<div class="card" style="margin-bottom:12px"><div class="step"><i>3</i><h3>Capital</h3></div><div class="form2"><label>Your seed capital ($) <small>invested alongside investors</small><input id="fnSeed" type="number" min="5000" step="1000" value="${seedDef}" oninput="launchSum()"></label><label>Working capital for the firm ($) <small>pays costs until fees cover them</small><input id="fnWork" type="number" min="0" step="1000" value="${workDef}" oninput="launchSum()"></label></div>
+   <div class="chips" style="margin-top:8px"><small class="muted">Seed:</small> ${[.25,.5,.75].map(x=>`<span class="chip" onclick="launchPickAmt('fnSeed',${Math.floor(cash*x/1000)*1000})">${Math.round(x*100)}% of cash</span>`).join('')} <small class="muted" style="margin-left:8px">Working capital:</small> ${[3,6,12].map(x=>`<span class="chip" onclick="launchPickAmt('fnWork',${Math.round(tier.cost/12*x)})">${x} months of costs</span>`).join('')}</div></div>`;
+  h+=`</div><div class="side"><div class="card"><h3 style="margin-top:0">Ready to launch?</h3><div class="checks">${chk(jobOk,'No full-time job','Resign on the Career tab first, running a fund is a full-time role')}${chk(repOk,'Reputation of 3 or more',`you have ${Math.floor(rep)}`)}<div id="chkCash"></div></div>
+   <div id="fnTotal"></div><div class="actions" style="margin-top:10px">${btn('Launch fund','submitFund()',false,true)}</div><small class="muted">Setup fee ${money(fee)}. A starting platform costs about ${money(tier.cost)} a year to run and holds up to ${compact(tier.cap)}.</small></div>
+   <div class="card" style="margin-top:12px"><h3 style="margin-top:0">What happens next</h3><div class="checks"><div><span class="tick" style="background:var(--blue)">1</span><span>Run it from the Trading tab, or set a strategy to auto-invest.</span></div><div><span class="tick" style="background:var(--blue)">2</span><span>Ask friends and contacts to invest from the Fundraising tab.</span></div><div><span class="tick" style="background:var(--blue)">3</span><span>Hire analysts and salespeople as the firm grows. A monthly statement shows every dollar in and out.</span></div></div></div></div></div>`;
+  setTimeout(launchSum,0);
+  return h;
+}
+function launchSum(){
+  let el=$('fnTotal');if(!el)return;let seed=+$('fnSeed').value||0,work=+$('fnWork').value||0,fee=E.fundSetupFee(s),tot=seed+work+fee,left=s.cash-tot,ok=left>=0&&seed>=5000;
+  el.innerHTML=`<div class="sumrow"><span>Seed capital</span><span>${money(seed)}</span></div><div class="sumrow"><span>Firm working capital</span><span>${money(work)}</span></div><div class="sumrow"><span>Setup fee</span><span>${money(fee)}</span></div><div class="sumrow tot"><span>Cash needed</span><span>${money(tot)}</span></div><div class="sumrow"><span>Your checking balance</span><span>${money(s.cash)}</span></div><div class="sumrow tot"><span>After launch</span><span class="${left<0?'loss':''}">${money(left)}</span></div>`;
+  let c=$('chkCash');if(c)c.innerHTML=`<span class="tick ${ok?'':'no'}">${ok?'✓':'✕'}</span><span>${seed<5000?'Seed capital of at least $5,000':left<0?'Enough cash for these amounts <small class="muted">· short by '+money(-left)+'</small>':'Enough cash for these amounts'}</span>`;
+  c&&(c.style.cssText='display:flex;gap:8px;align-items:center;font-size:13px');
+}
+function fundLaunchTotal(){launchSum()}
+function submitFund(){
+  let r=E.launchFund(s,{name:$('fnName').value,style:launchStyle,seed:+$('fnSeed').value,working:+$('fnWork').value,mgmt:(+$('fnMgmt').value)/100,perf:(+$('fnPerf').value)/100});
+  if(!r.ok)return toast('Cannot launch',r.text,'warn');
+  launchStyle='Blend';fundNote=r.text;fundTab='Overview';render();
+}
+
+/* ---------- v0.24: markets beyond stocks ---------- */
+let mkMode='Stocks',optUnd='MCX',optExp=0,optShow='chain';
+const MK_MODES=[['Stocks','Stocks'],['Funds','Funds and ETFs'],['Bonds','Bonds and gold'],['Crypto','Crypto'],['Options','Options']];
+function mkSet(m){mkMode=m;render()}
+function mkBar(){return `<div class="actions" style="margin:0 0 12px;flex-wrap:wrap">${MK_MODES.map(([k,l])=>btn(l,`mkSet('${k}')`,false,mkMode===k)).join('')}</div>`}
+const rpct=v=>v==null?'<span class="muted">·</span>':`<span class="${cls(v)}">${signed(v,x=>(x*100).toFixed(1)+'%')}</span>`;
+function assetHeld(id){if(id==='MCX')return {value:E.indexValue(s),cost:(s.index||{}).cost||0,units:(s.index||{}).units||0};let a=(s.assets||{})[id];return a?{value:a.units*E.mkPrice(s,id),cost:a.cost,units:a.units,cold:a.cold}:{value:0,cost:0,units:0}}
+function instrTable(items){
+  let rows=items.map(x=>{let st=E.instrStats(s,x.id),h=assetHeld(x.id),note=x.kind==='crypto'?'':x.yld!=null?`${(x.yld*100).toFixed(1)}% yield · ${(x.er*100).toFixed(2)}% fee`:x.dur!=null?`duration ${x.dur} yrs · ${(x.er*100).toFixed(2)}% fee`:`${(x.er*100).toFixed(2)}% fee`;
+    return [`<b>${esc(x.name)}</b><br><small class="muted">${esc(x.tick||x.id)}${note?' · '+note:''}</small>`,money(st.px)+'<br>'+spark(st.hist.slice(-60),70,20),rpct(st.r1m),rpct(st.r3m),rpct(st.r12),h.value>0.005?`${money(h.value)}<br><small class="${cls(h.value-h.cost)}">${signed(h.value-h.cost)}</small>`:'<span class="muted">·</span>',btn('Trade',`instrTicket('${x.id}')`)]});
+  return `<div style="overflow-x:auto">${table(['Fund','Price','1M','3M','12M','You hold',''],rows)}</div>`;
+}
+function instrTicket(id){
+  let x=E.instrById(s,id);if(!x)return;let st=E.instrStats(s,id),h=assetHeld(id),q=id==='MCX'?{ok:E.marketOpen(s)||true,spread:.0005,fee:0}:E.assetQuote(s,id),crypto=x.kind==='crypto';
+  openModal(`<h1 style="margin-bottom:2px">${esc(x.name)}</h1><p class="muted" style="margin:0 0 8px">${esc(x.desc)}</p>${chart(st.hist,{})}${metricGrid([['Price',money(st.px)],['1 month',st.r1m==null?'—':signed(st.r1m,v=>(v*100).toFixed(1)+'%')],['12 months',st.r12==null?'—':signed(st.r12,v=>(v*100).toFixed(1)+'%')],['You hold',money(h.value)]])}
+   ${q&&!q.ok?`<div class="notice" style="margin:8px 0">${esc(q.why)}</div>`:''}
+   <div class="form2" style="margin-top:8px"><label>Amount to buy ($)<input id="aAmt" type="number" min="1" step="100" placeholder="e.g. ${Math.max(100,Math.round(s.cash*.1/100)*100)}"></label><label>Sell ($ of holding)<input id="aSell" type="number" min="1" step="100" placeholder="${h.value>0?Math.round(h.value):0}"></label></div>
+   <small class="muted">Trading cost ${((q?.spread||0)*100).toFixed(2)}%${crypto?' plus a 0.1% exchange fee':''}. ${id==='MCX'?'Pays a cash dividend each quarter.':'Income is reinvested for you. Tax is due when you sell.'} Checking: ${money(s.cash)}.</small>
+   <div class="actions" style="margin-top:10px">${btn('Buy',`instrBuy('${id}')`,false,true)}${btn('Sell this much',`instrSell('${id}')`,h.value<=0)}${btn('Sell all',`instrSell('${id}',true)`,h.value<=0)}${btn('Close',"closeModal()")}</div>
+   ${crypto&&h.units>0?`<div class="row" style="margin-top:8px"><span>Custody: <b>${h.cold?'Cold storage':'Exchange'}</b><br><small class="muted">Exchanges can be hacked. A hardware wallet costs ${money(E.scale?E.scale(s,90):90)}.</small></span>${btn(h.cold?'Move to exchange':'Move to cold storage',`assetCold('${id}',${!h.cold})`)}</div>`:''}`);
+}
+function assetCold(id,cold){let r=E.assetCustody(s,id,cold);toast(r.ok?'Custody':'Not possible',r.text,r.ok?'info':'warn');if(r.ok){closeModal();render()}}
+function instrBuy(id){
+  let v=+$('aAmt').value;
+  if(id==='MCX'){if(!E.investIndex(s,v))return toast('Not possible','Enter an amount up to your checking balance.','warn');E.log(s,'Invested '+money(v)+' in the index fund');closeModal();render();return}
+  let r=E.assetBuy(s,id,v);if(!r.ok)return toast('Not possible',r.text,'warn');toast('Bought',r.text,'info');closeModal();render();
+}
+function instrSell(id,all){
+  let h=assetHeld(id),v=all?h.value:+$('aSell').value;
+  if(id==='MCX'){if(!E.sellIndex(s,all?E.indexValue(s):v))return toast('Not possible','Enter an amount up to your index fund value.','warn');closeModal();render();return}
+  let px=E.mkPrice(s,id),r=all?E.assetSell(s,id,0,true):E.assetSell(s,id,v/px);if(!r.ok)return toast('Not possible',r.text,'warn');toast('Sold',r.text,'info');closeModal();render();
+}
+function fundsMarketView(){
+  let g=E.instruments(s).filter(x=>x.group==='Funds'),secs=g.filter(x=>x.sector),core=g.filter(x=>!x.sector);
+  return `<p class="muted" style="margin-top:0">Funds spread your money over many companies. They trade only when markets are open, with a small spread. Dividends are reinvested and tax is due when you sell.</p><h2 style="margin-top:0">Broad and style funds</h2>${instrTable(core)}<h2 style="margin-top:18px">Sector ETFs</h2>${instrTable(secs)}<small class="muted">A sector ETF owns every company in one sector, so it moves with that part of the economy.</small>`;
+}
+function bondsMarketView(){
+  let g=E.instruments(s).filter(x=>x.group==='Bonds'||x.group==='Commodities'),r=s.market.rate;
+  return `<p class="muted" style="margin-top:0">Policy rate ${pct(r)}. Bond funds earn interest, but their price <b>falls when rates rise</b> and rises when they fall. The longer the duration, the bigger the move: a 1 point rise in rates costs a fund with 6.5 years duration about 6.5% of its price. Commodities pay nothing and depend on inflation and demand.</p><h2 style="margin-top:0">Bonds</h2>${instrTable(g.filter(x=>x.group==='Bonds'))}<h2 style="margin-top:18px">Commodities</h2>${instrTable(g.filter(x=>x.group==='Commodities'))}`;
+}
+function cryptoMarketView(){
+  let g=E.instruments(s).filter(x=>x.group==='Crypto');
+  return `<div class="notice" style="margin-bottom:12px"><b>Crypto is speculative.</b> Prices can fall 80% or more in a bust and a coin can fade to nothing. It trades every day, including weekends. Coins on an exchange can be lost to a hack. There is no deposit insurance.</div>${instrTable(g)}<small class="muted">Booms and busts run in multi-year cycles. Gains are taxed like stocks: 24% if held under a year, 15% after.</small>`;
+}
+/* ----- options ----- */
+function optUndList(){return [{id:'MCX',label:'MCX Index (buy only)'},...s.companies.filter(c=>c.alive).sort((a,b)=>a.ticker<b.ticker?-1:1).map(c=>({id:c.id,label:c.ticker+' · '+c.name}))]}
+function optSet(k,v){if(k==='und'){optUnd=v;optExp=0}else if(k==='exp')optExp=+v;render()}
+function optTicket(side,type,strike){
+  let q=E.optionQuote(s,optUnd,type,strike,optExp);if(!q)return;let long=side==='buy',px=long?q.ask:q.bid,u=E.optUnder(s,optUnd),held=optUnd==='MCX'?0:(s.holdings[optUnd]||0)-E.optPledged(s,optUnd);
+  let be=type==='call'?strike+(long?px:-px):strike-(long?px:-px);
+  let risk=long?`You can lose at most the premium. Break-even at expiry: ${money(be)}.`:type==='call'?`Covered by ${q.mult} shares per contract (you have ${held} free). If the stock finishes above ${money(strike)} the shares are sold at that price and you give up the extra gain.`:`Cash-secured: ${money(strike*q.mult)} per contract is set aside. If the stock finishes below ${money(strike)} you buy the shares at that price, with an effective cost of ${money(be)}.`;
+  openModal(`<h1 style="margin-bottom:2px">${long?'Buy':'Sell'} ${esc(q.ticker)} ${money(strike)} ${type}</h1><p class="muted" style="margin:0 0 8px">Expires ${dateLabel(optExp)} · ${Math.max(0,optExp-s.day)} days · ${q.mult} ${optUnd==='MCX'?'× the index':'shares'} per contract</p>${metricGrid([['Bid / ask',money(q.bid)+' / '+money(q.ask)],['Delta',q.delta.toFixed(2)],['Time decay a day',money(q.theta*q.mult)],['Implied volatility',(q.iv*100).toFixed(0)+'%']])}
+   <label style="display:grid;gap:4px;font-size:12.5px;margin-top:8px">Contracts<input id="oN" type="number" min="1" max="100" value="1" oninput="optTotal('${side}')"></label><div id="oTot" class="muted" style="margin:8px 0"></div><div class="notice" style="font-size:13px">${risk}</div>
+   <div class="actions" style="margin-top:10px">${btn(long?'Buy to open':'Sell to open',`optConfirm('${side}','${type}',${strike})`,false,true)}${btn('Cancel','closeModal()')}</div>`);
+  window._optQ={q,side};optTotal(side);
+}
+function optTotal(side){let q=window._optQ?.q,n=Math.max(1,Math.floor(+$('oN').value||1)),el=$('oTot');if(!q||!el)return;let fee=E.OPT_FEE*n;el.innerHTML=side==='buy'?`Cost: <b>${money(q.ask*q.mult*n+fee)}</b> (${money(q.ask*q.mult*n)} premium + ${money(fee)} fees)`:`You receive: <b>${money(q.bid*q.mult*n-fee)}</b> now`}
+function optConfirm(side,type,strike){let r=E.optionOpen(s,{und:optUnd,type,strike,exp:optExp,side,n:+$('oN').value});if(!r.ok)return toast('Not possible',r.text,'warn');closeModal();toast('Order filled',r.text,'info');render()}
+function optCloseNow(id){let r=E.optionClose(s,id);toast(r.ok?'Closed':'Not possible',r.text,r.ok?'info':'warn');render()}
+function optionPositionsHtml(){
+  let L=s.options||[];if(!L.length)return `<p class="muted">You have no open options.</p>`;
+  return `<div style="overflow-x:auto">${table(['Position','Expires','Entry','Now','Profit or loss','Status',''],L.map(o=>{let m=E.optionMark(s,o),q=m.q,long=o.side==='long',now=long?m.bid:m.ask,pl=(long?now-o.px:o.px-now)*o.mult*o.n,itm=q&&q.intrinsic>0;
+    return [`<b>${long?'Long':'Short'} ${o.n} × ${esc(o.ticker)} ${money(o.strike)} ${o.type}</b><br><small class="muted">${long?'':o.type==='call'?'Covered by '+o.n*o.mult+' shares':'Cash set aside '+money(o.col)}</small>`,dateLabel(o.exp)+'<br><small class="muted">'+Math.max(0,o.exp-s.day)+' days</small>',money(o.px),money(now),`<span class="${cls(pl)}">${signed(pl)}</span>`,itm?'<span class="pill amber">In the money</span>':'<span class="pill gray">Out of the money</span>',btn('Close',`optCloseNow(${o.id})`)]}))}</div>`;
+}
+function optionsMarketView(){
+  let ex=E.optExpiries(s);if(!ex.includes(optExp))optExp=ex[1];let ch=E.optionChain(s,optUnd,optExp);if(!ch){optUnd='MCX';ch=E.optionChain(s,optUnd,optExp)}
+  let open=E.marketOpen(s),u=ch.u;
+  let h=`<details class="card" style="margin-bottom:12px"><summary><b>How options work</b> <small class="muted">read this first</small></summary><div style="margin-top:8px;font-size:13.5px;line-height:1.5"><p><b>A call</b> gives you the right to buy a stock at the strike price. It gains when the stock rises. <b>A put</b> gives you the right to sell at the strike. It gains when the stock falls.</p><p><b>Buying</b> an option costs a premium and you can lose at most that. Most options expire worthless, and time decay eats value every day.</p><p><b>Selling</b> earns premium now but takes on an obligation. To keep risk bounded here you can only sell <b>covered calls</b> (you own 100 shares per contract) and <b>cash-secured puts</b> (cash is set aside to buy the shares). At expiry in-the-money contracts settle automatically. Early exercise is not modelled.</p><p>One contract covers 100 shares (10 index units for the MCX Index). Fee $0.65 a contract.</p></div></details>`;
+  h+=`<div class="card"><div class="form2"><label>Underlying<select onchange="optSet('und',this.value)">${optUndList().map(o=>`<option value="${o.id}" ${o.id===optUnd?'selected':''}>${esc(o.label)}</option>`).join('')}</select></label><label>Expiry<select onchange="optSet('exp',this.value)">${ex.map(d=>`<option value="${d}" ${d===optExp?'selected':''}>${dateLabel(d)} · ${d-s.day} days</option>`).join('')}</select></label></div>
+   <div class="row" style="margin-top:8px"><span><b>${esc(u.name)}</b> ${money(u.S)}<br><small class="muted">Volatility about ${(u.vol*100).toFixed(0)}% · yield ${(u.q*100).toFixed(1)}%${u.idx?'':` · you hold ${(s.holdings[optUnd]||0)-E.optPledged(s,optUnd)} free shares`}</small></span>${open?'':'<span class="pill amber">Markets closed</span>'}</div>
+   <div style="overflow-x:auto;margin-top:8px"><table><thead><tr><th colspan="3" style="text-align:center">Calls</th><th>Strike</th><th colspan="3" style="text-align:center">Puts</th></tr><tr><th>Buy</th><th>Sell</th><th>Δ</th><th></th><th>Δ</th><th>Sell</th><th>Buy</th></tr></thead><tbody>${ch.rows.map(r=>{let atm=r.strike===ch.atm,c=r.call,p=r.put,bt=(side,type,q)=>`<button class="mini" ${open&&(side==='buy'?q.ask>0:q.bid>0&&!u.idx)?'':'disabled'} onclick="optTicket('${side}','${type}',${r.strike})">${money(side==='buy'?q.ask:q.bid)}</button>`;
+     return `<tr ${atm?'style="background:var(--accentSoft)"':''}><td>${bt('buy','call',c)}</td><td>${bt('sell','call',c)}</td><td>${c.delta.toFixed(2)}</td><td style="text-align:center"><b>${money(r.strike)}</b></td><td>${p.delta.toFixed(2)}</td><td>${bt('sell','put',p)}</td><td>${bt('buy','put',p)}</td></tr>`}).join('')}</tbody></table></div><small class="muted">Prices include the bid-ask spread. Thin stocks have wider spreads. Δ (delta) is roughly the chance of finishing in the money.</small></div>`;
+  h+=`<h2 style="margin-top:18px">Your options</h2>${optionPositionsHtml()}`;
+  return h;
+}
+const _marketsView24=marketsView;
+marketsView=function(){
+  if(mkMode==='Stocks')return mkBar()+_marketsView24();
+  let body=mkMode==='Funds'?fundsMarketView():mkMode==='Bonds'?bondsMarketView():mkMode==='Crypto'?cryptoMarketView():optionsMarketView();
+  return mkBar()+body;
+};
+/* positions on the portfolio screen */
+function otherHoldingsHtml(){
+  let A=Object.entries(s.assets||{}).filter(([,a])=>a.units>0),O=s.options||[];if(!A.length&&!O.length)return '';
+  let h=`<div class="card" style="margin-top:12px"><div class="card-h"><h2>Funds, bonds, commodities and crypto</h2><button class="link" onclick="mkMode='Funds';go('Markets')">Markets →</button></div>`;
+  if(A.length)h+=`<div style="overflow-x:auto">${table(['Holding','Units','Price','Value','Profit or loss',''],A.map(([id,a])=>{let x=E.instrById(s,id),px=E.mkPrice(s,id),v=a.units*px;return [`<b>${esc(x?.name||id)}</b>`,a.units.toFixed(a.units<10?4:2),money(px),money(v),`<span class="${cls(v-a.cost)}">${signed(v-a.cost)}</span>`,btn('Trade',`instrTicket('${id}')`)]}))}</div>`;
+  if(O.length)h+=`<h3>Options</h3>`+optionPositionsHtml();
+  return h+'</div>';
+}
+const _portfolio24=portfolio;
+portfolio=function(){return _portfolio24()+otherHoldingsHtml()};
+
+/* ---------- v0.24: real estate screens ---------- */
+propertyBoard=function(){return E.reListings(s)};
+let reKind='All',reFin={id:null,purpose:'rental',dp:25,type:'fixed30'};
+const RE_KINDS=['All','Residential','Multifamily','Retail','Office','Industrial','Storage','Mixed'];
+reTabs=function(){
+  return `<div class="actions" style="margin-bottom:14px;flex-wrap:wrap">${[['Overview','Portfolio'],['Buy','Buy a home'],['Invest','Find deals'],['Develop','Develop'],['Statements','Statements'],['Markets','Markets']].map(([k,l])=>btn(l,`reMode='${k}';render()`,false,reMode===k)).join('')}</div>`;
+};
+const reMo=v=>(v>=0?'':'−')+money(Math.abs(v));
+function rePct(v){return v==null||!Number.isFinite(v)?'—':(v*100).toFixed(1)+'%'}
+/* ----- portfolio overview ----- */
+function rePortfolioHtml(){
+  let pf=E.rePortfolio(s);if(!pf.count&&!pf.devs)return '';
+  let h=metricGrid([['Property value',money(pf.value)],['Debt',money(pf.debt)],['Equity',money(pf.equity)],['Loan to value',rePct(pf.ltv)]]);
+  h+=metricGrid([[pf.est?'Net income, est. a year':'Net operating income, a year',money(pf.noi)],['Cap rate on value',rePct(pf.cap)],['Cash-on-cash return',rePct(pf.coc)],['Debt coverage',pf.dscr==null?'—':pf.dscr.toFixed(2)+'x'],['Occupancy',rePct(pf.occ)],['Cash flow after debt, a year',reMo(pf.cashFlow)]]);
+  return h+(pf.est?'<small class="muted">Estimates until you have three months of statements.</small>':'');
+}
+function reAlerts(){
+  let a=[];for(const p of s.properties){E.reInit(s,p);
+    if(p.balloon&&p.loan>0&&p.balloon-s.day<365)a.push(['amber',`Balloon due ${dateLabel(p.balloon)} on ${esc(p.name)}`,`${money(p.loan)} comes due. Refinance it or have the cash.`]);
+    if(!p.primary&&p.stm.length>=3){let m=p.stm.slice(-3);if(m.every(x=>x.net<0))a.push(['amber',`${esc(p.name)} has lost money for three months`,'Check vacancy, the asking rent and the loan on its card.'])}
+    if(p.missedCosts>0)a.push(['red',`${esc(p.name)} has ${money(p.missedCosts)} of unpaid costs`,'Pay them down or the property can be forced to sell.'])}
+  return a.map(([l,t,x])=>`<div class="notice ${l==='red'?'loss':''}" style="margin-bottom:8px"><b>${t}</b><br><span style="font-size:13px">${x}</span></div>`).join('');
+}
+const _propertyPanel24=propertyPanel;
+propertyPanel=function(p,i){
+  E.reInit(s,p);let o=_propertyPanel24(p,i),det=(o.match(/<details>[\s\S]*<\/details>/)||[''])[0],occ=p.units.filter(u=>u.tenant).length;
+  let st=p.stm.slice(-12),k=12/Math.max(1,st.length),noi=st.reduce((v,m)=>v+m.rent+m.reimb-m.mgmt-m.tax-m.ins-m.maint,0)*k,svc=st.reduce((v,m)=>v+m.int+m.prin,0)*k;
+  let title=`${esc(p.name)} <span class="pill ${p.primary?'blue':'gray'}">${p.primary?'Your home':esc(p.kind)}</span>${p.reno?' <span class="pill amber">Renovating</span>':''}`;
+  let kp=[['Market value',money(p.value)],['Loan',money(p.loan)],['Equity',money(p.value-p.loan-(p.missedCosts||0))],['Monthly payment',money((p.loan>0?p.payment:0)*365/12)]];
+  if(!p.primary)kp.push(['Occupancy',occ+' / '+p.unitCount],[st.length>=3?'Net income a year':'Net income',st.length>=3?money(noi):'—'],['Cap rate',st.length>=3?rePct(noi/p.value):'—'],['Debt coverage',st.length>=3&&svc>0?(noi/svc).toFixed(2)+'x':'—']);
+  let loanTxt=p.loan>0?`${E.RE_LOANS[p.loanType]?.label||'Mortgage'} · ${(p.rate*100).toFixed(2)}%${p.balloon?' · balloon '+dateLabel(p.balloon):''}${p.loanType==='arm51'&&p.armReset?' · resets '+dateLabel(p.armReset):''}`:'No mortgage';
+  let h=`<div class="company-card"><h2>${title}</h2>${metricGrid(kp)}${row('Loan',loanTxt)}${row('Condition',(p.condition||'Good')+' · about '+Math.round(p.age||0)+' years old')}${p.reno?row('Project',E.RE_RENO[p.reno.key].label+' until '+dateLabel(p.reno.end)):''}${!p.primary?row('Property tax rate',(p.taxRate*100).toFixed(2)+'% of value')+row('Depreciation taken',money(p.deprec||0))+row('Lifetime cash flow',reMo(p.rentTotal-p.costTotal-(p.capexTotal||0))):''}`;
+  if(!p.primary)h+=row('Asking rent per unit / month',money(p.rent))+row('Local market rent',money(p.marketRent))+row('Management',p.manager?'Managed · 10% of collected rent':'Self-managed')+`<div class="actions">${btn('Toggle vacancy advertising',`rentalAction(${i},'list')`,occ===p.unitCount)}${btn(p.manager?'Self-manage':'Hire manager (10%)',`rentalAction(${i},'manager')`)}${btn('Set asking rent',`rentForm(${i})`)}</div>${det}`;
+  h+=`<div class="actions" style="margin-top:8px">${btn('Statement',`reStatementModal(${i})`)}${btn('Refinance',`reRefiModal(${i})`,!p.loan&&p.primary)}${btn('Renovate',`reRenoModal(${i})`,!!p.reno)}${btn('Repay principal',`propertyRepayForm(${i})`,!p.loan)}${btn('Sell',`reSellAsk(${i})`)}</div></div>`;
+  return h;
+};
+reOverview=function(){
+  let own=s.properties,h=rePortfolioHtml()+reAlerts();
+  h+=`<h2 style="margin-top:18px">Your properties</h2>${own.map(propertyPanel).join('')||'<p class="muted">You do not own any property yet. <b>Buy a home</b> to live in one, <b>Find deals</b> for rentals and commercial property, or <b>Develop</b> new buildings.</p>'}`;
+  if((s.devs||[]).length)h+=`<h2 style="margin-top:18px">Projects in progress</h2>${devListHtml()}`;
+  if(!own.length)h+=`<div class="card" style="margin-top:14px"><h2>How it works</h2>${row('Buy a home','Where you live. 5% down. Your lease ends when you buy.')}${row('Find deals','Rentals, apartments, shops, offices, warehouses and storage. 20 to 30% down.')}${row('Develop','Buy land, win planning approval and build. Higher risk, higher reward.')}${row('Statements','Every month, itemised by property, plus an annual rental tax.')}</div>`;
+  return h;
+};
+/* ----- deals ----- */
+reInvest=function(){
+  let list=propertyBoard().filter(p=>p.kind!=='Land'&&(reRegion==='All'||p.region===reRegion)&&(reKind==='All'||p.kind===reKind)).map(p=>({p,q:E.reFinanceQuote(s,p,{purpose:'rental',dp:25,type:'fixed30'})}));
+  if(reOnlyAffordable)list=list.filter(x=>x.q.eligible);
+  list.sort((a,b)=>reSort==='yield'?b.q.cap-a.q.cap:reSort==='size'?b.p.value-a.p.value:a.p.value-b.p.value);
+  let filt=`<div class="actions" style="margin-bottom:10px;flex-wrap:wrap"><select onchange="reKind=this.value;render()">${RE_KINDS.map(k=>`<option ${k===reKind?'selected':''}>${k}</option>`).join('')}</select><select onchange="reRegion=this.value;render()">${['All',...Object.keys(s.regions)].map(r=>`<option ${r===reRegion?'selected':''}>${r}</option>`).join('')}</select><select onchange="reSort=this.value;render()"><option value="price" ${reSort==='price'?'selected':''}>Lowest price</option><option value="yield" ${reSort==='yield'?'selected':''}>Highest cap rate</option><option value="size" ${reSort==='size'?'selected':''}>Largest</option></select><label class="row" style="gap:6px;font-size:13px"><input type="checkbox" ${reOnlyAffordable?'checked':''} onchange="reOnlyAffordable=this.checked;render()">I can qualify at 25% down</label></div>`;
+  return `<p class="muted" style="margin-top:0">Investment property. You will not live here. Cap rate is net income divided by price. New listings arrive every month. Land is on the Develop tab.</p>${filt}`+(list.length?`<div style="overflow-x:auto">${table(['Property','Price','Units','Rent / unit','Cap rate','Cash to close at 25% down',''],list.map(({p,q})=>[`<b>${esc(p.name)}</b><br><small class="muted">${esc(p.kind)} · ${p.condition} · ${p.age} yrs</small>`,money(p.value),p.unitCount,money(p.rent),rePct(q.cap),q.eligible?money(q.down+q.closing):`<span class="muted">${money(q.down+q.closing)}</span> <span class="pill red">Out of reach</span>`,btn('Analyze',`reAnalyze('${p.listingId}','rental')`)]))}</div>`:'<p class="muted">No properties match. Change the filters.</p>');
+};
+buyProperty=function(id,purpose){reAnalyze(id,purpose==='primary'?'primary':'rental')};
+function reAnalyze(id,purpose){
+  let l=propertyBoard().find(x=>x.listingId===id);if(!l)return toast('Expired','That listing is no longer available.','warn');
+  reFin={id,purpose,dp:purpose==='primary'?5:25,type:'fixed30'};
+  openModal(`<h1 style="margin-bottom:2px">${esc(l.name)}</h1><p class="muted" style="margin:0 0 8px">${esc(l.kind)} · ${l.condition} · ${l.age} years old${l.sqft?' · '+l.sqft.toLocaleString()+' sqft':''}${l.unitCount>1?' · '+l.unitCount+' units':''}</p><div id="reAn"></div>`);
+  reAnalyzeUpdate();
+}
+function reAnalyzeUpdate(){
+  let id=reFin.id,l=propertyBoard().find(x=>x.listingId===id),el=$('reAn');if(!l||!el)return;
+  if($('reDp')){reFin.dp=+$('reDp').value;reFin.type=$('reType').value}
+  let primary=reFin.purpose==='primary',ins=(s.inspections||{})[id],q=E.reFinanceQuote(s,l,{primary,dp:reFin.dp,type:reFin.type,credit:ins?.credit||0}),min=primary?5:(l.kind==='Residential'?20:25);
+  let types=Object.entries(E.RE_LOANS).filter(([k])=>k!=='io'||(!primary&&(l.kind!=='Residential'&&l.unitCount>4||['Retail','Office','Industrial','Storage','Mixed'].includes(l.kind))));
+  el.innerHTML=`<div class="form2"><label>Down payment %<input id="reDp" type="number" min="${min}" max="100" step="1" value="${reFin.dp}" onchange="reAnalyzeUpdate()"></label><label>Loan<select id="reType" onchange="reAnalyzeUpdate()">${types.map(([k,v])=>`<option value="${k}" ${k===reFin.type?'selected':''}>${v.label}</option>`).join('')}</select></label></div><small class="muted">${esc(E.RE_LOANS[q.type].desc)}</small>
+  ${metricGrid([['Price',money(q.price)],['Cash to close',money(q.down+q.closing)],['Loan',money(q.loan)],['Rate',(q.rate*100).toFixed(2)+'%']])}
+  ${row('Monthly payment',money(q.monthly+q.pmi))}${!primary?row('Gross rent a year at full occupancy',money(q.gross))+row('Net operating income a year (estimate)',money(q.noi))+row('Cap rate',rePct(q.cap))+row('Cash-on-cash return',rePct(q.coc))+row('Debt coverage',Number.isFinite(q.dscr)?q.dscr.toFixed(2)+'x':'no loan'):''}${q.balloon?row('Balloon','The whole balance is due in 10 years'):''}
+  <div class="row" style="margin-top:6px"><span><b>Inspection</b><br><small class="muted">${ins?(ins.found?`Found ${money(ins.cost)} of problems. Seller credit ${(ins.credit*100).toFixed(1)}% off the price.`:'No major problems found.'):'About 0.35% of the price. Sellers do not always disclose defects. Skipping it risks a nasty surprise after closing.'}</small></span>${ins?'<span class="pill">Done</span>':btn('Order inspection',`reInspectNow('${id}')`)}</div>
+  <div class="${q.eligible?'notice':'notice loss'}" style="margin-top:8px">${q.eligible?'You qualify for this loan.':esc(q.why)}</div>
+  <div class="actions" style="margin-top:10px">${btn(primary?'Buy as my home':'Buy property','reBuyNow()',!q.eligible,true)}${btn('Cancel','closeModal()')}</div>`;
+}
+function reInspectNow(id){let r=E.reInspect(s,id);toast(r.ok?'Inspection':'Not possible',r.text,r.ok?'info':'warn');reAnalyzeUpdate()}
+function reBuyNow(){
+  let id=reFin.id,primary=reFin.purpose==='primary',r=E.reBuyListing(s,id,{primary,dp:reFin.dp,type:reFin.type,inspected:!!(s.inspections||{})[id]});
+  if(!r.ok)return toast('Not possible',r.text,'warn');closeModal();toast('Closed',r.text,'info');reMode='Overview';render();
+}
+/* ----- per-property tools ----- */
+function reStatementModal(i){
+  let p=s.properties[i];if(!p)return;E.reInit(s,p);let ms=p.stm.slice(-6).reverse();
+  if(!ms.length)return openModal(`<h1>${esc(p.name)}</h1><p class="muted">The first monthly statement arrives after 30 days of ownership.</p><div class="actions">${btn('Close','closeModal()')}</div>`);
+  let L=[['Rent collected','rent'],['Tenant reimbursements','reimb'],['Management fees','mgmt'],['Property tax','tax'],['Insurance','ins'],['Repairs and upkeep','maint'],['Mortgage interest and other','int'],['Principal repaid (builds equity)','prin'],['Improvements and renovations','capex']];
+  let rows=L.map(([l,k])=>[l,...ms.map(m=>m[k]?money(m[k]):'<span class="muted">·</span>')]);
+  rows.push(['<b>Net cash flow</b>',...ms.map(m=>`<span class="${cls(m.net)}"><b>${reMo(m.net)}</b></span>`)]);rows.push(['Occupancy',...ms.map(m=>Math.round(m.occ*100)+'%')]);rows.push(['Value',...ms.map(m=>money(m.value))]);rows.push(['Loan balance',...ms.map(m=>money(m.loan))]);
+  openModal(`<h1 style="margin-bottom:2px">${esc(p.name)}</h1><p class="muted" style="margin:0 0 8px">Monthly statement, newest first. Net cash flow is rent and reimbursements minus every cost, including principal and improvements.</p><div style="overflow-x:auto">${table(['Line',...ms.map(m=>dateLabel(m.day))],rows)}</div><div class="actions" style="margin-top:10px">${btn('Close','closeModal()')}</div>`);
+}
+function reSellAsk(i){
+  let p=s.properties[i];if(!p)return;let q=E.reSaleQuote(s,p);
+  openModal(`<h1 style="margin-bottom:2px">Sell ${esc(p.name)}?</h1><p class="muted" style="margin:0 0 8px">Estimated at today's value. This cannot be undone.</p>${row('Sale price',money(q.price))}${row('Agent and closing costs',reMo(-q.costs))}${row('Mortgage payoff',reMo(-q.loan))}${q.missed?row('Unpaid costs',reMo(-q.missed)):''}${q.excl?row('Home sale tax exclusion applied',money(q.excl)):''}${row('Gain after costs and improvements',reMo(q.gain))}${q.tax?row('Tax on the gain',reMo(-q.tax))+`<small class="muted">Includes ${money(q.recap)} of depreciation recapture at 25% and ${money(q.cg)} of capital gains at 15%.</small>`:row('Tax on the gain',money(0))}<div class="row" style="font-size:16px"><b>You receive</b><b class="${cls(q.net)}">${reMo(q.net)}</b></div><div class="actions" style="margin-top:10px">${btn('Sell',`reSellNow(${i})`,false,true)}${btn('Cancel','closeModal()')}</div>`);
+}
+function reSellNow(i){let r=E.reSell(s,i);if(!r.ok)return toast('Not possible',r.text,'warn');closeModal();toast('Sold',r.text,'info');render()}
+function reRefiModal(i,type,cash){
+  let p=s.properties[i];if(!p)return;type=type||(p.loanType!=='none'&&E.RE_LOANS[p.loanType]?p.loanType:'fixed30');cash=cash??0;let q=E.reRefiQuote(s,p,{type,cashOut:cash});
+  let allowIo=!p.primary&&(['Retail','Office','Industrial','Storage','Mixed'].includes(p.kind)||p.unitCount>4),maxOut=Math.max(0,Math.floor(p.value*(p.primary?.8:.75)-p.loan));
+  openModal(`<h1 style="margin-bottom:2px">Refinance ${esc(p.name)}</h1><p class="muted" style="margin:0 0 8px">Replace the loan with a new one. Fees about 1.5% of the new loan. You can wait 180 days between refinances.</p>${row('Current loan',money(p.loan)+' at '+(p.rate*100).toFixed(2)+' %')}${row('Current payment',money(q.old)+' a month')}
+  <div class="form2" style="margin-top:8px"><label>New loan<select id="rfType" onchange="reRefiModal(${i},this.value,+($('rfCash')||{value:0}).value)">${Object.entries(E.RE_LOANS).filter(([k])=>k!=='io'||allowIo).map(([k,v])=>`<option value="${k}" ${k===type?'selected':''}>${v.label}</option>`).join('')}</select></label><label>Cash out ($) <small>up to ${money(maxOut)}</small><input id="rfCash" type="number" min="0" max="${maxOut}" step="1000" value="${cash}" onchange="reRefiModal(${i},$('rfType').value,+this.value)"></label></div>
+  ${metricGrid([['New loan',money(q.newLoan)],['New rate',(q.rate*100).toFixed(2)+'%'],['New payment',money(q.monthly)+' / mo'],['Cash to you after fees',reMo(q.net)]])}${row('Change in payment',`<span class="${cls(q.saving)}">${q.saving>=0?'saves':'costs'} ${money(Math.abs(q.saving))} a month</span>`)}<div class="${q.eligible?'notice':'notice loss'}" style="margin-top:8px">${q.eligible?'Eligible.':esc(q.why)}</div><div class="actions" style="margin-top:10px">${btn('Refinance',`reRefiNow(${i})`,!q.eligible,true)}${btn('Cancel','closeModal()')}</div>`);
+}
+function reRefiNow(i){let r=E.reRefi(s,i,{type:$('rfType').value,cashOut:+$('rfCash').value||0});if(!r.ok)return toast('Not possible',r.text,'warn');closeModal();toast('Refinanced',r.text,'info');render()}
+function reRenoModal(i){
+  let p=s.properties[i];if(!p)return;
+  openModal(`<h1 style="margin-bottom:2px">Renovate ${esc(p.name)}</h1><p class="muted" style="margin:0 0 8px">Improvements raise value and rent and add to your tax basis. Projects can run over budget.</p>${Object.keys(E.RE_RENO).map(k=>{let q=E.reRenoQuote(s,p,k);return `<div class="card" style="margin-bottom:8px"><div class="row"><span><b>${esc(q.label)}</b><br><small class="muted">${esc(q.desc)} About ${q.days} days.</small></span>${btn('Start',`reRenoGo(${i},'${k}')`,!q.eligible,true)}</div>${row('Cost',money(q.cost))}${row('Expected value gain','about '+money(q.value))}${row('Expected rent gain',(q.rent*100).toFixed(0)+'%')}${q.eligible?'':`<small class="muted">${esc(q.why)}</small>`}</div>`}).join('')}<div class="actions">${btn('Close','closeModal()')}</div>`);
+}
+function reRenoGo(i,k){let r=E.reRenoStart(s,i,k);if(!r.ok)return toast('Not possible',r.text,'warn');closeModal();toast('Started',r.text,'info');render()}
+/* ----- development ----- */
+function devListHtml(){
+  let L=s.devs||[];if(!L.length)return '<p class="muted">No projects yet.</p>';
+  return L.map(d=>{let pct0=d.state==='Building'?Math.min(100,Math.round(d.drawn/Math.max(1,d.months)*100)):0;
+    return `<div class="card" style="margin-bottom:8px"><div class="card-h"><h3 style="margin:0">${esc(d.name)}</h3><span class="pill ${d.state==='Denied'?'red':d.state==='Building'?'blue':'amber'}">${d.state==='Entitlement'?'Awaiting approval':d.state==='Building'?'Building':'Denied'}</span></div>${row('Land',money(d.land))}${row('Spent on construction',money(d.spent))}${d.loan>0?row('Construction loan',money(d.loan)):''}${d.state==='Entitlement'?row('Decision expected',dateLabel(d.entEnd)+' · about '+Math.round(d.entP*100)+'% chance'):d.state==='Building'?row('Progress',pct0+'% · finishes about '+dateLabel(d.end)):''}<div class="actions">${d.state==='Denied'?btn('Sell the land (85%)',`reDevSell(${d.id})`):(d.state==='Entitlement'||d.drawn===0)?btn('Abandon and sell land (85%)',`reDevAbandon(${d.id})`):''}</div></div>`}).join('');
+}
+function reDevSell(id){let r=E.reDevSellLand(s,id);toast(r.ok?'Sold':'Not possible',r.text,r.ok?'info':'warn');render()}
+function reDevAbandon(id){ask('Abandon this project?','You get back 85% of the land price. Anything else is lost.',()=>{let r=E.reDevCancel(s,id);toast(r.ok?'Done':'Not possible',r.text,r.ok?'info':'warn');render()},'Abandon')}
+function reDevelop(){
+  let land=propertyBoard().filter(p=>p.kind==='Land'&&(reRegion==='All'||p.region===reRegion));
+  let h=`<p class="muted" style="margin-top:0">Buy cleared land, apply for planning approval, then build. Approval takes a few months and can be denied. Construction is paid in monthly draws and can run over budget. When it is finished the building is valued by its income, and you hold it or sell.</p>`;
+  if((s.devs||[]).length)h+=`<h2>Your projects</h2>${devListHtml()}`;
+  h+=`<h2 style="margin-top:18px">Land for sale</h2><div class="actions" style="margin-bottom:10px"><select onchange="reRegion=this.value;render()">${['All',...Object.keys(s.regions)].map(r=>`<option ${r===reRegion?'selected':''}>${r}</option>`).join('')}</select></div>`;
+  h+=land.length?table(['Parcel','Price','Region supply',''],land.map(l=>[`<b>${esc(l.name)}</b>`,money(l.value),(s.regions[l.region].supply).toFixed(2)+(s.regions[l.region].supply>1.1?' · crowded':s.regions[l.region].supply<.9?' · undersupplied':''),btn('Plan a project',`reDevModal('${l.listingId}')`)])):'<p class="muted">No land listed right now. New parcels appear every month.</p>';
+  return h;
+}
+let devSel={id:null,key:'townhomes',fin:true};
+function reDevModal(id,key,fin){
+  let l=propertyBoard().find(x=>x.listingId===id);if(!l)return toast('Expired','That parcel is no longer available.','warn');devSel={id,key:key||devSel.key||'townhomes',fin:fin??devSel.fin};
+  let q=E.reDevQuote(s,l,devSel.key,devSel.fin);
+  openModal(`<h1 style="margin-bottom:2px">${esc(l.name)}</h1><p class="muted" style="margin:0 0 8px">Land ${money(l.value)}. Choose what to build.</p><div class="form2"><label>Project<select onchange="reDevModal('${id}',this.value,devSel.fin)">${Object.entries(E.RE_DEV).map(([k,v])=>`<option value="${k}" ${k===devSel.key?'selected':''}>${v.label} · ${v.units} units</option>`).join('')}</select></label><label class="chk"><input type="checkbox" ${devSel.fin?'checked':''} onchange="reDevModal('${id}',devSel.key,this.checked)"> Use a construction loan (65% of building costs)</label></div>
+   ${metricGrid([['Building cost',money(q.hard)],['Total with land',money(q.total)],['Value when finished',money(q.valueDone)],['Expected profit',reMo(q.profit)]])}${row('Build time',q.d.months+' months after approval')}${row('Rent per unit when finished',money(q.rent)+' a month')}${row('Market cap rate',rePct(q.cap))}<small class="muted">Costs can run over by 10 to 35%. Approval is not guaranteed, and a denied project loses 15% of the land price.</small><div class="${q.eligible?'notice':'notice loss'}" style="margin-top:8px">${q.eligible?'You can start this project.':esc(q.why)}</div><div class="actions" style="margin-top:10px">${btn('Buy the land and apply',`reDevGo()`,!q.eligible,true)}${btn('Cancel','closeModal()')}</div>`);
+}
+function reDevGo(){let r=E.reDevStart(s,devSel.id,devSel.key,devSel.fin);if(!r.ok)return toast('Not possible',r.text,'warn');closeModal();toast('Project started',r.text,'info');reMode='Develop';render()}
+/* ----- statements ----- */
+const calLabel=day=>new Date(Date.UTC(2024,0,1+day)).toISOString().slice(0,7);
+function reStatements(){
+  let P=s.properties.filter(p=>!p.primary);if(!P.length)return '<p class="muted">You own no investment property yet. Statements are produced every month once you do.</p>';
+  P.forEach(p=>E.reInit(s,p));let months=[...new Set(P.flatMap(p=>p.stm.map(m=>m.day)))].sort((a,b)=>a-b).slice(-6).reverse();
+  if(!months.length)return '<p class="muted">The first monthly statement arrives after 30 days of ownership.</p>';
+  const sum=(day,k)=>P.reduce((v,p)=>v+(p.stm.find(m=>m.day===day)?.[k]||0),0);
+  const L=[['Rent collected','rent'],['Tenant reimbursements','reimb'],['Management fees','mgmt'],['Property tax','tax'],['Insurance','ins'],['Repairs and upkeep','maint'],['Mortgage interest and other','int'],['Principal repaid','prin'],['Improvements and renovations','capex']];
+  let rows=L.map(([l,k])=>[l,...months.map(d=>sum(d,k)?money(sum(d,k)):'<span class="muted">·</span>')]);
+  rows.push(['<b>Net cash flow</b>',...months.map(d=>`<span class="${cls(sum(d,'net'))}"><b>${reMo(sum(d,'net'))}</b></span>`)]);
+  let h=`<h2 style="margin-top:0">Portfolio statement</h2><div style="overflow-x:auto">${table(['Line',...months.map(dateLabel)],rows)}</div><div class="card-h" style="margin-top:18px"><h2 style="margin:0">By property, last 12 months</h2><span>${btn('Download (CSV)','reCsv()')}</span></div>`;
+  h+=`<div style="overflow-x:auto">${table(['Property','Net income','Interest and principal','Net cash flow','Improvements'],P.map(p=>{let st=p.stm.slice(-12),noi=st.reduce((v,m)=>v+m.rent+m.reimb-m.mgmt-m.tax-m.ins-m.maint,0),svc=st.reduce((v,m)=>v+m.int+m.prin,0),cf=st.reduce((v,m)=>v+m.net,0),cx=st.reduce((v,m)=>v+m.capex,0);return [esc(p.name),money(noi),money(svc),`<span class="${cls(cf)}">${reMo(cf)}</span>`,money(cx)]}))}</div>`;
+  h+=`<div class="card" style="margin-top:12px"><h3 style="margin-top:0">Rental income tax</h3>${row('Passive losses carried forward',money(s.reLoss||0))}<small class="muted">Each December 31 the game works out taxable rental income: rent minus costs and interest (not principal) minus depreciation. Residential buildings depreciate over 27.5 years and commercial over 39. Profit is taxed at 22 to 35% depending on your wealth. Losses carry forward. Depreciation is recaptured at 25% when you sell.</small></div>`;
+  return h;
+}
+function reCsv(){
+  let rows=[['Property','Month','Rent','Reimbursements','Management','Tax','Insurance','Repairs','Interest and other','Principal','Improvements','Net cash flow']];
+  for(const p of s.properties.filter(p=>!p.primary)){E.reInit(s,p);for(const m of p.stm)rows.push([p.name,calLabel(m.day),m.rent,m.reimb,m.mgmt,m.tax,m.ins,m.maint,m.int,m.prin,m.capex,m.net].map(v=>typeof v==='number'?v.toFixed(2):v))}
+  let csv=rows.map(r=>r.map(x=>/[",\n]/.test(String(x))?'"'+String(x).replace(/"/g,'""')+'"':x).join(',')).join('\n');
+  let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='property-statements.csv';document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),500);
+}
+reMarkets=function(){
+  return `<h2 style="margin-top:0">Regional markets</h2><div style="overflow-x:auto">${table(['Region','Growth outlook','Vacancy','Price index','Cap rate','Supply','Rules'],Object.entries(s.regions).map(([n,r])=>[n,pct(r.growth),pct(r.vacancy),r.priceIndex.toFixed(2),rePct(E.reCapRate(s,r)),r.supply.toFixed(2),r.rentCap?`<span class="pill amber">Rent increases capped at ${Math.round(r.rentCap*100)}%</span>`:'<span class="muted">Free market</span>']))}</div><p class="muted">Cap rates follow interest rates: when rates rise, commercial values fall. Growth and vacancy move prices and rents over time. Supply above 1 means many new buildings and weaker rents. The Real Estate ETF on the Markets screen is a way to own property without managing it.</p>`;
+};
+realEstateView=function(){return reMode==='Buy'?reBuy():reMode==='Invest'?reInvest():reMode==='Markets'?reMarkets():reMode==='Develop'?reDevelop():reMode==='Statements'?reStatements():reOverview()};
+
 /* ---------- Boot ---------- */
 resetNotices();
 render();

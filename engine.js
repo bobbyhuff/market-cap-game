@@ -281,18 +281,18 @@ function pay(s){let gross=s.payroll||0;if(!gross){s.payPeriodStart=s.day;return;
 const population=s=>Math.round(8.12e9*Math.exp(.009*(1-Math.exp(-s.day/365/65))*65));
 function rank(s){let nominal=worth(s),w=nominal/(s.costIndex||1),modeled=rankings(s).filter(p=>p.id!=="you"&&p.wealth>nominal).length;let anchors=[[0,7e9],[1000,5e9],[10000,3e9],[100000,6e8],[1e6,6e7],[1e7,2e6],[1e8,80000],[1e9,2500],[1e10,200],[1e11,10],[1e12,1]];let background=1;if(w<=0)background=7e9;else for(let i=1;i<anchors.length;i++){let [hi,rhi]=anchors[i],[lo,rlo]=anchors[i-1];if(w<=hi){let f=(Math.log(1+w)-Math.log(1+lo))/(Math.log(1+hi)-Math.log(1+lo));background=Math.exp(Math.log(rlo)+(Math.log(rhi)-Math.log(rlo))*f);break;}}return Math.min(population(s),Math.max(modeled+1,Math.round(background*population(s)/7e9)+1));}
 const fundValue=s=>s.fund?s.fund.cash+(s.fund.index?.units||0)*((s.market.index||1000)/10)+holdingsValue(s,s.fund.holdings)+(s.fund.privateHoldings||[]).reduce((v,b)=>v+b.value*b.equity,0):0;
-const worth=s=>indexValue(s)+(s.lifestyleAssets||[]).reduce((v,x)=>v+x.cost*.5,0)+s.cash+s.savings+(s.payroll||0)*.8235-s.debt-(s.studentDebt||0)+(s.properties||[]).reduce((v,p)=>v+p.value-p.loan-(p.missedCosts||0),0)+holdingsValue(s,s.holdings)+s.businesses.reduce((v,b)=>v+(b.publicId?0:businessValue(b)*(b.owner??1)),0)+s.privateHoldings.reduce((v,b)=>v+b.value*b.equity,0)+(s.fund?s.fund.ownerShare*fundValue(s)+(s.fund.firm?.cash||0):0);
+const worth=s=>indexValue(s)+assetsValue(s)+optionsValue(s)+devValue(s)+(s.lifestyleAssets||[]).reduce((v,x)=>v+x.cost*.5,0)+s.cash+s.savings+(s.payroll||0)*.8235-s.debt-(s.studentDebt||0)+(s.properties||[]).reduce((v,p)=>v+p.value-p.loan-(p.missedCosts||0),0)+holdingsValue(s,s.holdings)+s.businesses.reduce((v,b)=>v+(b.publicId?0:businessValue(b)*(b.owner??1)),0)+s.privateHoldings.reduce((v,b)=>v+b.value*b.equity,0)+(s.fund?s.fund.ownerShare*fundValue(s)+(s.fund.firm?.cash||0):0);
 const jobs=[['Retail Associate',65,0,0,'Retail'],['Store Manager',175,0,540,'Retail'],['Warehouse Worker',85,0,0,'Operations'],['Logistics Coordinator',125,0,180,'Operations'],['Operations Manager',220,0,700,'Operations'],['Bank Teller',110,0,60,'Finance'],['Financial Analyst',280,1,0,'Finance'],['Senior Analyst',420,1,730,'Finance'],['Portfolio Manager',650,1,1460,'Finance'],['Sales Representative',125,0,0,'Sales'],['Account Executive',240,0,365,'Sales'],['Sales Director',500,0,1400,'Sales'],['IT Support',110,0,90,'Technology'],['Software Engineer',320,1,0,'Technology'],['Engineering Manager',540,1,1100,'Technology'],['Medical Administrator',150,0,180,'Healthcare'],['Research Scientist',350,1,500,'Healthcare'],['Executive',1200,1,3000,'Management'],['Apprentice Technician',80,0,0,'Trades'],['Skilled Technician',180,0,500,'Trades'],['Accounting Clerk',95,0,0,'Finance'],['Accountant',240,1,365,'Finance'],['Investment Associate',360,1,540,'Finance'],['Risk Manager',430,1,1100,'Finance'],['Product Manager',400,1,700,'Technology'],['Data Analyst',260,1,180,'Technology'],['Marketing Coordinator',140,0,180,'Sales'],['Regional Director',580,1,1500,'Management'],['Plant Supervisor',280,0,800,'Operations'],['Supply Chain Analyst',225,1,365,'Operations'],['Medical Operations Director',460,1,1800,'Healthcare']];
 function jobBoard(s){let period=Math.floor(s.day/14),out=[];for(let i=0;i<jobs.length*2;i++){let j=jobs[i%jobs.length],c=s.companies[(i*7+period*3+s.seed%s.companies.length)%s.companies.length];if(!c.alive||((i*13+period*7+s.seed)%100)<s.market.unemployment*180)continue;let relevant=(s.fieldExperience||{})[j[4]]||0,exp=relevant+.25*Math.max(0,s.experience-relevant),degree=s.education.includes('degree')||s.education.includes('MBA');out.push({id:c.id+'-'+i+'-'+period,name:j[0],company:c.id,pay:Math.round(j[1]*(s.costIndex||1)*(.85+c.quality*.3+((i*17+period*11)%20)/100)),degree:j[2],exp:j[3],field:j[4],chance:j[2]&&!degree?0:clamp(.55+(exp-j[3])/Math.max(500,j[3]*1.2)+s.knowledge*(j[4]==='Finance'?.003:.0008)-s.market.unemployment*2+((s.referral&&s.referral.expires>s.day)?s.referral.bonus:0)+Math.min(.1,(s.reputation||0)/600),.015,.96)})}return out}
 function regionDay(s){if(s.day%30!==0)return;for(let r of Object.values(s.regions||{})){r.growth=clamp(r.growth*.82+(s.market.growth+.02)*.18+norm(s)*.014,-.10,.14);r.vacancy=clamp(r.vacancy*.86+(.055+s.market.unemployment*.3-r.growth*.5+(r.supply-1)*.04)*.14+norm(s)*.006,.015,.22);r.priceIndex*=Math.exp((r.growth+s.market.inflation-(s.market.rate-.035)*.65)/12+norm(s)*.012);r.rentIndex*=Math.exp((s.market.inflation+r.growth*.35)/12+norm(s)*.007);r.supply=clamp(r.supply+norm(s)*.012+r.growth*.015,.7,1.5);}}
 function initProperty(s,p){if(p.initialized)return;p.initialized=true;p.unitCount=Math.max(1,p.unitCount||1);p.units=Array.from({length:p.primary?0:p.unitCount},(_,i)=>({id:i,tenant:null,applications:[],listed:false,rent:p.rent,arrears:0,leaseEnd:0,nextRent:0}));p.costTotal??=0;p.rentTotal??=0;p.principalTotal??=0;p.maintenanceTotal??=0;p.taxTotal??=0;p.insuranceTotal??=0;p.regionMark=s.regions?.[p.region]?.priceIndex||1;p.regionRentMark=s.regions?.[p.region]?.rentIndex||1;p.purchasePrice??=p.value;p.history=[];}
-function rentalDay(s,p){initProperty(s,p);let r=s.regions?.[p.region]||{vacancy:.07,priceIndex:1,rentIndex:1},rate=p.rate??s.market.rate+.02,interest=p.loan*rate/365,payment=Math.min(p.loan+interest,p.payment||0),principal=Math.max(0,payment-interest);p.loan=Math.max(0,p.loan-principal);let maintenance=p.value*(p.condition==='Needs work'?.016:.008)/365,propertyTax=p.value*.010/365,insurance=p.value*.004/365,pmi=p.primary&&p.loan>p.purchasePrice*.8?p.loan*.005/365:0;let cost=maintenance+propertyTax+insurance+pmi+interest+principal,rent=0;p.principalTotal+=principal;p.maintenanceTotal+=maintenance;p.taxTotal+=propertyTax;p.insuranceTotal+=insurance+pmi;
+function rentalDay(s,p){initProperty(s,p);let r=s.regions?.[p.region]||{vacancy:.07,priceIndex:1,rentIndex:1},rate=p.rate??s.market.rate+.02,interest=p.loan*rate/365,payment=Math.min(p.loan+interest,p.payment||0),principal=Math.max(0,payment-interest);p.loan=Math.max(0,p.loan-principal);let maintenance=p.value*(p.condition==='Needs work'?.016:.008)/365,propertyTax=p.value*(p.taxRate||.010)/365,insurance=p.value*.004/365,pmi=p.primary&&p.loan>p.purchasePrice*.8?p.loan*.005/365:0;let cost=maintenance+propertyTax+insurance+pmi+interest+principal,rent=0;p.principalTotal+=principal;p.maintenanceTotal+=maintenance;p.taxTotal+=propertyTax;p.insuranceTotal+=insurance+pmi;
 if(!p.primary){for(let u of p.units){if(p.manager)u.listed=true;if(!u.tenant&&u.listed&&rand(s)<clamp(.065*(1-r.vacancy*3)*Math.exp(-3*(p.rent/Math.max(1,p.marketRent)-1)),.003,.16)){let applicant={id:s.nextId++,name:pick(s,names)+' '+pick(s,last),income:Math.round(p.rent*(2+rand(s)*4.5)),credit:Math.round(490+rand(s)*330),risk:rand(s),expires:s.day+14};if(p.manager&&applicant.credit>=625&&applicant.income>=p.rent*3){placeTenant(s,p,u,applicant);mail(s,'Tenant placed',p.name+' · Unit '+(u.id+1)+' has a new lease.');}else if(!p.manager){u.applications.push(applicant);u.applications=u.applications.slice(-8);mail(s,'Rental application',applicant.name+' applied for '+p.name+' · unit '+(u.id+1)+'.');}}u.applications=u.applications.filter(a=>a.expires>s.day);
 if(u.tenant&&s.day>=u.nextRent){u.nextRent+=30;if(rand(s)<clamp(.012+u.tenant.risk*.07+(s.market.unemployment-.045)*.8,.005,.28)){u.arrears+=u.rent;mail(s,'Rent payment missed',p.name+' unit '+(u.id+1)+' has '+Math.round(u.arrears)+' in arrears.');}else{rent+=u.rent;if(u.arrears>0&&rand(s)<.3){rent+=Math.min(u.arrears,u.rent);u.arrears-=Math.min(u.arrears,u.rent);}}if(p.manager&&u.arrears>=u.rent*2){cost+=650;u.tenant=null;u.arrears=0;u.listed=true;mail(s,'Managed eviction',p.name+' unit '+(u.id+1)+' is now vacant.');}}
-if(u.tenant&&s.day>=u.leaseEnd){let renewal=clamp(.76-(p.rent/u.rent-1)*1.4-r.vacancy*.4,.2,.96);if(rand(s)<renewal){u.rent=p.rent;u.leaseEnd=s.day+365;mail(s,'Lease renewed',p.name+' unit '+(u.id+1)+' renewed at $'+Math.round(u.rent)+'/month.');}else{u.tenant=null;u.arrears=0;u.listed=true;mail(s,'Lease ended',p.name+' unit '+(u.id+1)+' is vacant.');}}}
-if(p.manager)rent*=.9;if(rand(s)<.0015*Math.sqrt(p.unitCount)){let repair=p.value*(.0008+rand(s)*.004);cost+=repair;p.maintenanceTotal+=repair;mail(s,'Property repair',p.name+' repair cost $'+Math.round(repair));}}
+if(u.tenant&&s.day>=u.leaseEnd){let renewal=clamp(.76-(p.rent/u.rent-1)*1.4-r.vacancy*.4,.2,.96);if(rand(s)<renewal){let rcap=r.rentCap;u.rent=rcap?Math.min(p.rent,Math.round(u.rent*(1+rcap))):p.rent;u.leaseEnd=s.day+(p.leaseDays||365);mail(s,'Lease renewed',p.name+' unit '+(u.id+1)+' renewed at $'+Math.round(u.rent)+'/month.');}else{u.tenant=null;u.arrears=0;u.listed=true;mail(s,'Lease ended',p.name+' unit '+(u.id+1)+' is vacant.');}}}
+if(p.manager){p.mgmtTotal=(p.mgmtTotal||0)+rent*.1;rent*=.9}if(rand(s)<.0015*Math.sqrt(p.unitCount)){let repair=p.value*(.0008+rand(s)*.004);cost+=repair;p.maintenanceTotal+=repair;mail(s,'Property repair',p.name+' repair cost $'+Math.round(repair));}}
 p.rentTotal+=rent;p.costTotal+=cost;s.cash+=rent;book(s,'in','Rent',rent);if(s.day%30===0){p.value*=r.priceIndex/Math.max(.0001,p.regionMark);p.marketRent*=r.rentIndex/Math.max(.0001,p.regionRentMark);p.regionMark=r.priceIndex;p.regionRentMark=r.rentIndex;p.history.push({day:s.day,value:p.value,occupancy:p.primary?1:p.units.filter(u=>u.tenant).length/p.unitCount});p.history=p.history.slice(-60);}return cost}
-function placeTenant(s,p,u,a){if(u.tenant||!a||a.expires<=s.day)return false;u.tenant=a;u.rent=p.rent;u.leaseEnd=s.day+365;u.nextRent=s.day+30;u.arrears=0;u.applications=[];u.listed=false;return true;}
+function placeTenant(s,p,u,a){if(u.tenant||!a||a.expires<=s.day)return false;u.tenant=a;u.rent=p.rent;u.leaseEnd=s.day+(p.leaseDays||365);u.nextRent=s.day+30;u.arrears=0;u.applications=[];u.listed=false;return true;}
 function makeVenture(s){let sector=pick(s,sectors),founder=pick(s,s.people.filter(p=>!p.deceased&&!p.retired)),cashAvailable=Math.max(s.cash+s.savings,s.fund?.cash||0,dealAccess(s).capital*.15),ask=Math.max(10000,Math.round(Math.min(cashAvailable*.35,10000+rand(s)*Math.min(cashAvailable*.35,3e6))/1000)*1000),equity=.055+rand(s)*.19,value=ask/equity,annualRevenue=ask*(rand(s)<.2?0:.3+rand(s)*1.3),operating=ask*(.45+rand(s)*1.05);return {id:s.nextId++,name:pick(s,first)+' '+pick(s,['Ventures','Labs','Works','Innovations','Studio'])+' '+s.nextId,founder:founder.name,founderId:founder.id,founderSkill:clamp(founder.skill+.1*norm(s),.2,.98),ask,equity,value,sector,day:s.day,expires:s.day+45,growth:rand(s)*.65-.12,annualRevenue,operating,cash:rand(s)*ask*.3,grossMargin:.35+rand(s)*.45,stage:0,history:[],exit:null};}
 function dealAccess(s){let wins=(s.privateExits||[]).filter(x=>x.proceeds>x.basis).length,network=s.dealNetwork||0,connections=Object.values(s.network||{}).filter(x=>x>=16).length,capital=Math.max(s.cash,s.fund?.cash||0),score=s.reputation*.55+Math.min(20,network*.25)+Math.min(15,connections*3)+Math.min(20,wins*5)+Math.min(15,(s.businessExperience||0)/365*2)+(s.fund?12:0);let eligible=capital>=100000*(s.costIndex||1)&&score>=35&&(s.reputation>=40||connections>=3||wins>=2||s.fund&&s.reputation>=25);return {score,capital,eligible,target:(score>=75?2:1)+(s.fund?Math.min(3,Math.floor(Math.log10(Math.max(1,fundAum(s)/1e6)))):0),chance:clamp(.04+(score-35)*.003+(s.market.growth-.02)*1.2-Math.max(0,s.market.rate-.04)*2+(s.fund?Math.min(.08,fundAum(s)/1e9):0),.015,.3)};}
 function refreshDeals(s){s.dealArchive??=[];for(let d of s.privateDeals.filter(d=>d.expires<=s.day))s.dealArchive.unshift({...d,status:'Expired'});s.privateDeals=s.privateDeals.filter(d=>d.expires>s.day);s.dealArchive=s.dealArchive.slice(0,100);let a=dealAccess(s);if(s.day<(s.nextDealScan||0))return 0;s.nextDealScan=s.day+30;if(!a.eligible||s.privateDeals.length>=a.target)return 0;return worldRandom(s,()=>{if(rand(s)>a.chance)return 0;let candidates=s.privateUniverse.filter(v=>v.status==='Operating'&&v.availableAfter<=s.day&&!(v.offeredUntil>s.day)&&v.ask<=a.capital*.35&&v.value>0&&v.cash<v.operating*1.5);if(!candidates.length)return 0;let related=candidates.filter(v=>(s.network[v.founderId]||0)>=8),v=pick(s,related.length&&rand(s)<.7?related:candidates);let d={...v,id:s.nextId++,universeId:v.id,day:s.day,expires:s.day+45,value:v.value+v.ask,equity:v.ask/(v.value+v.ask),source:related.includes(v)?'Founder referral':s.fund?'Fund network':'Professional referral',history:[]};v.offeredUntil=d.expires;v.availableAfter=d.expires+730;s.privateDeals.push(d);mail(s,'Private investment introduction',d.name+' seeks $'+Math.round(d.ask).toLocaleString()+' for '+(d.equity*100).toFixed(1)+'% equity.',d.id);return 1;});}
@@ -309,8 +309,8 @@ if(!b.exit&&!b.follow&&s.day-b.investedDay>365&&rand(s)<(b.listedForSale?.016:.0
 function tick(s,action='rest',n=1){for(let i=0;i<n;i++){if(s.ended)return;if(!active(s)){if(s.job&&!s.study&&s.day%7<5){let w=s.job.pay;s.payroll+=w;s.payrollSources??={};let employer=s.companies.find(c=>c.id===s.job.company)?.name||s.job.name;s.payrollSources[employer]=(s.payrollSources[employer]||0)+w;s.payDays++;s.wages+=w;s.daysWorked++;s.experience++;s.fieldExperience??={};let field=s.job.field||"General";s.fieldExperience[field]=(s.fieldExperience[field]||0)+1;}else if(!s.job&&action==='work'){let wage=Math.round((25+Math.floor(s.day/365.2425))*(s.study&&s.day%7<5?.5:1));s.cash+=wage;book(s,'in','Odd jobs',wage);s.wages+=wage;s.daysWorked++;}}if(Object.values(s.holdings).some(q=>q>0)||s.fund)s.knowledge=Math.min(100,s.knowledge+.012*(1-s.knowledge/125));if(active(s)){s.knowledge=Math.min(100,s.knowledge+.022*(1-s.knowledge/125));s.businessExperience=(s.businessExperience||0)+1;}if(action==='study')s.knowledge=Math.min(100,s.knowledge+.25*(1-s.knowledge/125));if(s.study&&s.day%7<5){s.study.left--;s.knowledge=Math.min(100,s.knowledge+.04);if(s.study.left<=0){let done=s.study.name;(s.credentials??=[]).push({name:done,day:s.day});if(educationRank(done)>educationRank(s.education))s.education=done;s.study=null;s.reputation+=5;log(s,'Graduated: '+done);mail(s,'Graduation',`You completed the ${done}. Highest credential: ${s.education}.`)}}s.day++;s.costIndex=(s.costIndex||1)*Math.exp(s.market.inflation/365);s.realGDPIndex=(s.realGDPIndex||1)*Math.exp(s.market.growth/365);{let si=s.savings*s.market.rate/365;s.savings+=si;book(s,'in','Interest',si);}s.debt*=1+credit(s).rate/365;s.studentDebt*=1+(s.market.rate+.02)/365;s.offers=s.offers.filter(a=>{if(a.expires>s.day)return true;a.status="Expired";let app=s.applications.find(x=>x.id===a.id&&x.status==='Offer');if(app)app.status='Expired';mail(s,"Job offer expired",a.name+" is no longer available.");return false;});if(s.day%30===0)s.propertyIndex*=Math.exp((s.market.growth+.025-(s.market.rate-.035)*.7)/12+norm(s)*.012);regionDay(s);if(s.lease&&s.day>=s.lease.expires){s.lease.rent*=1+s.market.inflation;s.lease.expires=s.day+365;mail(s,"Lease renewed","Your annual residential lease renewed at $"+Math.round(s.lease.rent)+"/month.");}marketDay(s);runOrders(s);for(let a of s.applications){if(a.status==='Pending'&&a.due<=s.day){a.status=rand(s)<a.chance?'Offer':'Rejected';log(s,a.name+': '+a.status);if(a.status==='Offer'){a.expires=s.day+7;s.offers.push(a);mail(s,'Job offer',a.name+' offer expires in 7 days.');}else mail(s,'Application declined',a.name+' at '+(s.companies.find(c=>c.id===a.company)?.name||'the employer')+' was not successful. Relevant experience, education and hiring conditions affect your odds.');}}if(s.job&&s.day%30===0&&(!s.companies.find(c=>c.id===s.job.company)?.alive||rand(s)<s.market.unemployment*.07)){log(s,'You lost your job.');mail(s,'Employment terminated',s.job.name+' position has ended. Accrued wages will be paid on payday.');s.job=null;}if(s.job&&s.day%30===0&&rand(s)<.045){let promotion=s.experience>180&&rand(s)<.35;let raise=promotion?.12+rand(s)*.15:.015+rand(s)*.04;s.job.pay=Math.round(s.job.pay*(1+raise));if(promotion)s.job.name=promoteTitle(s.job.name);mail(s,promotion?'Promotion':'Pay increase',s.job.name+' now pays $'+s.job.pay+'/workday.');}for(let b of s.businesses)businessDay(s,b);if(s.fund)fundDay(s);strategyDay(s);perfDay(s);alertsDay(s);remindersDay(s);if(s.day>=s.payday){pay(s);s.payday+=14;}settleLiving(s);playerFinanceDay(s);worldRandom(s,()=>{for(let b of s.privateHoldings)ventureDay(s,b,s);for(let b of s.fund?.privateHoldings||[])ventureDay(s,b,s.fund);});refreshDeals(s);worldDay(s);lifeDay(s);if(s.day%30===0){s.history.push(worth(s));s.netHistory??=[];s.netHistory.push({day:s.day,worth:worth(s),cash:s.cash,savings:s.savings,stocks:holdingsValue(s,s.holdings),debt:s.debt+s.studentDebt});}if(s.day%365===0){for(let p of s.people)if(!p.deceased)p.age++;let prior=s.lastAnnualCPI||1,annual=(s.costIndex||1)/prior-1;s.lastAnnualCPI=s.costIndex||1;if(s.job){let cola=clamp(annual*(.35+rand(s)*.65),0,.15);if(cola>.005){s.job.pay=Math.round(s.job.pay*(1+cola));mail(s,'Cost-of-living adjustment',s.job.name+' daily wage adjusted by '+(cola*100).toFixed(1)+'%.');}}}}return s}
 function runOrders(s){if(!marketOpen(s))return;s.orders??=[];for(let o of s.orders){if(o.status!=='Open')continue;if(s.day>=o.expires){o.status='Expired';mail(s,'Limit order expired',o.ticker+' '+o.side+' order expired.');continue;}let c=s.companies.find(c=>c.id===o.id);if(!c?.alive){o.status='Cancelled';continue;}let q=tradeQuote(s,o.id,o.side==='Buy'?o.qty:-o.qty,!!o.fund);if(q&&((o.side==='Buy'&&q.fill<=o.limit)||(o.side==='Sell'&&q.fill>=o.limit))){if(trade(s,o.id,o.side==='Buy'?o.qty:-o.qty,!!o.fund)){o.status='Filled';o.fill=q.fill;mail(s,'Limit order filled',(o.fund?'Fund: ':'')+o.side+' '+o.qty+' '+o.ticker+' at $'+q.fill.toFixed(2));}else{o.status='Rejected';mail(s,'Limit order rejected','Insufficient available cash or shares.');}}}s.orders=s.orders.slice(-150);}
 function placeOrder(s,id,side,qty,limit,days=30,fund=false){if(fund&&!s.fund)return false;let c=s.companies.find(c=>c.id===id);if(!c?.alive||!['Buy','Sell'].includes(side)||!Number.isInteger(qty)||qty<=0||!Number.isFinite(limit)||limit<=0)return false;s.orders??=[];if(s.orders.filter(x=>x.status==='Open').length>=30)return false;s.orders.push({key:s.nextId++,id,ticker:c.ticker,side,qty,limit,expires:s.day+days,status:'Open',fund:!!fund});return true;}
-function tradeQuote(s,id,q,fund=false){let c=s.companies.find(c=>c.id===id),a=fund?s.fund:s;if(!a||!c||!c.alive||!Number.isInteger(q)||q===0)return null;let qty=Math.abs(q),owned=(s.holdings[id]||0)+(s.fund?.holdings[id]||0)+s.people.filter(p=>p.company===id).reduce((v,p)=>v+p.shares,0),float=Math.max(0,Math.floor(c.shares-owned)),volume=Math.max(100,Math.floor(c.shares*(.0015+c.vol*.15))),limit=Math.max(0,Math.floor(volume*4)-(a.dayVol&&a.dayVol.day===s.day?a.dayVol[id]||0:0));let cut=fund?1-fundTraderCut(s):1,crowd=fund?1+Math.min(3,fundAum(s)/(20e6*(s.costIndex||1))):1,impact=clamp(Math.sqrt(qty/volume)*c.vol*.38*crowd,.0002,.10)*cut,spread=(.0008+c.vol*.015)*cut,fill=c.price*(q>0?1+spread+impact:1-spread-impact),total=fill*qty;return {fill,total,impact,volume,float,limit,eligible:marketOpen(s)&&qty<=limit&&(q>0?qty<=float&&total<=a.cash:qty<=(a.holdings[id]||0))};}
-function trade(s,id,q,fund=false){let c=s.companies.find(c=>c.id===id),a=fund?s.fund:s,t=tradeQuote(s,id,q,fund);if(!t?.eligible)return false;a.basis??={};let old=a.holdings[id]||0,cost=t.total*Math.sign(q),realized=q<0?(t.fill-(a.basis[id]||0))*-q:0;if(q>0)a.basis[id]=((a.basis[id]||0)*old+cost)/(old+q);a.cash-=cost;a.holdings[id]=old+q;a.dayVol=a.dayVol&&a.dayVol.day===s.day?a.dayVol:{day:s.day};a.dayVol[id]=(a.dayVol[id]||0)+Math.abs(q);if(!a.holdings[id])delete a.basis[id];if(!fund){a.basisDay??={};if(q>0&&!old)a.basisDay[id]=s.day;if(q<0){if(realized<0)s.taxLoss=(s.taxLoss||0)-realized;else if(realized>0){let off=Math.min(s.taxLoss||0,realized);s.taxLoss=(s.taxLoss||0)-off;let rate=s.day-(a.basisDay[id]??s.day)>365?.15:.24,tx=(realized-off)*rate;if(tx>0){a.cash-=tx;s.taxes+=tx;book(s,'out','Taxes',tx)}}if(!a.holdings[id])delete a.basisDay[id]}}a.realizedPnl=(a.realizedPnl||0)+realized;a.trades??=[];a.trades.push({day:s.day,id,ticker:c.ticker,qty:q,fill:t.fill,realized});a.trades=a.trades.slice(-200);pFlow(a,q*c.price);c.price*=1+Math.sign(q)*t.impact*.25;c.history[c.history.length-1]=c.price;log(s,(q>0?'Bought ':'Sold ')+Math.abs(q)+' '+c.ticker+' @ $'+t.fill.toFixed(2));return true;}
+function tradeQuote(s,id,q,fund=false){let c=s.companies.find(c=>c.id===id),a=fund?s.fund:s;if(!a||!c||!c.alive||!Number.isInteger(q)||q===0)return null;let qty=Math.abs(q),owned=(s.holdings[id]||0)+(s.fund?.holdings[id]||0)+s.people.filter(p=>p.company===id).reduce((v,p)=>v+p.shares,0),float=Math.max(0,Math.floor(c.shares-owned)),volume=Math.max(100,Math.floor(c.shares*(.0015+c.vol*.15))),limit=Math.max(0,Math.floor(volume*4)-(a.dayVol&&a.dayVol.day===s.day?a.dayVol[id]||0:0));let cut=fund?1-fundTraderCut(s):1,crowd=fund?1+Math.min(3,fundAum(s)/(20e6*(s.costIndex||1))):1,impact=clamp(Math.sqrt(qty/volume)*c.vol*.38*crowd,.0002,.10)*cut,spread=(.0008+c.vol*.015)*cut,fill=c.price*(q>0?1+spread+impact:1-spread-impact),total=fill*qty;return {fill,total,impact,volume,float,limit,eligible:marketOpen(s)&&qty<=limit&&(q>0?qty<=float&&total<=a.cash:qty<=(a.holdings[id]||0)-(fund?0:optPledged(s,id)))};}
+function trade(s,id,q,fund=false){let c=s.companies.find(c=>c.id===id),a=fund?s.fund:s,t=tradeQuote(s,id,q,fund);if(!t?.eligible)return false;a.basis??={};let old=a.holdings[id]||0,cost=t.total*Math.sign(q),realized=q<0?(t.fill-(a.basis[id]||0))*-q:0;if(q>0)a.basis[id]=((a.basis[id]||0)*old+cost)/(old+q);a.cash-=cost;a.holdings[id]=old+q;a.dayVol=a.dayVol&&a.dayVol.day===s.day?a.dayVol:{day:s.day};a.dayVol[id]=(a.dayVol[id]||0)+Math.abs(q);if(!a.holdings[id])delete a.basis[id];if(!fund){a.basisDay??={};if(q>0&&!old)a.basisDay[id]=s.day;if(q<0){if(realized<0)s.taxLoss=(s.taxLoss||0)-realized;else if(realized>0){let off=Math.min(s.taxLoss||0,realized);s.taxLoss=(s.taxLoss||0)-off;let rate=s.day-(a.basisDay[id]??s.day)>365?.15:.24,tx=(realized-off)*rate;if(tx>0){a.cash-=tx;s.taxes+=tx;book(s,'out','Taxes',tx)}}if(!a.holdings[id])delete a.basisDay[id]}}if(fund){a.tradeCost=(a.tradeCost||0)+Math.abs(t.fill-c.price)*Math.abs(q);a.tradeVol=(a.tradeVol||0)+t.total}a.realizedPnl=(a.realizedPnl||0)+realized;a.trades??=[];a.trades.push({day:s.day,id,ticker:c.ticker,qty:q,fill:t.fill,realized});a.trades=a.trades.slice(-200);pFlow(a,q*c.price);c.price*=1+Math.sign(q)*t.impact*.25;c.history[c.history.length-1]=c.price;log(s,(q>0?'Bought ':'Sold ')+Math.abs(q)+' '+c.ticker+' @ $'+t.fill.toFixed(2));return true;}
 /* ---------- v0.15: personal ledger, credit, index fund, automation ---------- */
 const calDate=day=>new Date(Date.UTC(2024,0,1+day));
 const monthKey=day=>{let d=calDate(day);return d.getUTCFullYear()*12+d.getUTCMonth()};
@@ -491,7 +491,7 @@ function lifeDay(s){
   let w=worth(s);s.daily??=[];s.daily.push([s.day,Math.round(w),Math.round(s.cash+s.savings)]);if(s.daily.length>1100)s.daily.splice(0,s.daily.length-1100);
   s.peakWorth=Math.max(s.peakWorth||0,w);
   checkMilestones(s,w);
-  v23Day(s);
+  v23Day(s);v24Day(s);
 }
 function resolveEvent(s,i,auto=false){
   let e=s.pendingEvent;if(!e)return null;let def=lifeEvents[e.key],c=e.choices[i];
@@ -947,8 +947,9 @@ function fundAppeal(s,type){
   return {score:clamp(.1+track*.5+rep*.5+bonus,.02,.95)*feeScore,track,rep,feeScore,bonus,skin,tv,al};
 }
 const typeOpen=(s,f,t)=>{let aum=fundAum(s),m=fundTrack(s).months;if(m<t.track)return false;if(t.tier===1)return aum>=2e5||m>=6;if(t.tier===2)return aum>=1.5e6&&f.team>=1;if(t.tier===3)return aum>=8e6&&f.team>=2&&!(complianceNeeded(s,f)&&!hasCompliance(s,f));return true};
-function fundMonthExp(f,amount){f.firm.expenses+=amount;f.firm.curExp+=amount}
-function fundMonthRev(f,amount){f.firm.revenue+=amount;f.firm.curRev+=amount}
+function fundMonthExp(f,amount,cat='Other'){f.firm.expenses+=amount;f.firm.curExp+=amount;let it=(f.firm.curItems??={});it['x:'+cat]=(it['x:'+cat]||0)+amount}
+function fundMonthRev(f,amount,cat='Management fees'){f.firm.revenue+=amount;f.firm.curRev+=amount;let it=(f.firm.curItems??={});it['r:'+cat]=(it['r:'+cat]||0)+amount}
+function firmMove(f,amount){f.firm.curMove=(f.firm.curMove||0)+amount}
 function newProspect(s,f,opt={}){
   let pool=INVESTOR_TYPES.filter(t=>opt.type?t.type===opt.type:typeOpen(s,f,t)&&(opt.maxTier==null||t.tier<=opt.maxTier)&&(opt.minTier==null||t.tier>=opt.minTier));
   if(!pool.length)pool=[INVESTOR_TYPES[0]];
@@ -974,7 +975,7 @@ function fundMarketInfo(s){
 function fundMarket(s,key){
   let f=fundInit(s),c=FUND_CAMPAIGNS[key],info=fundMarketInfo(s).find(x=>x.key===key);
   if(!f||!c||!info)return {ok:false,text:'Not available.'};if(!info.ok)return {ok:false,text:info.why};
-  f.firm.cash-=info.cost;fundMonthExp(f,info.cost);f.cd[key]=s.day+c.cd;
+  f.firm.cash-=info.cost;fundMonthExp(f,info.cost,'Marketing');f.cd[key]=s.day+c.cd;
   if(c.once){f[c.once==='rating'?'rated':c.once]=s.day;return {ok:true,text:key==='deck'?'Your deck and data room are ready. Investors will take you more seriously.':'A respected firm reviewed the fund and gave it a positive rating.',days:c.days}}
   let n=c.leads[0]+Math.floor(erand(s)*(c.leads[1]-c.leads[0]+1))+((s.reputation||0)>=25?1:0),made=[];
   for(let i=0;i<n&&f.prospects.length<40;i++){
@@ -1007,8 +1008,8 @@ function decideProspect(s,f,p){
   if(roll<chance){
     let want=roundTo(p.capacity*clamp(.15+erand(s)*.7*chance+.1,.1,1),50),amt=acceptCapacity(s,f,want);
     if(amt<=0){p.status='Passed';mail(s,'Investor passed',`${p.name} liked the fund but it is closed to new money. ${f.open?'Upgrade your team to raise capacity.':'It is closed to new investors.'}`);return}
-    let inv={id:f.nextId++,name:p.name,type:p.type,units:0,invested:0,since:s.day,sat:62+Math.round(erand(s)*8),relId:p.relId||null};
-    f.investors.push(inv);fundSubscribe(s,f,inv,amt);p.status='Committed';p.amount=amt;{let rate=p.source==='Sales team'?.01:p.source==='Placement agent'?.015:0;if(rate){let com=amt*rate,pd=Math.min(f.firm.cash,com);f.firm.cash-=pd;f.firm.arrears+=com-pd;fundMonthExp(f,pd)}if(p.by==='team')salesInit(f).rep.won++}
+    let inv={id:f.nextId++,name:p.name,type:p.type,units:0,invested:0,since:s.day,sat:62+Math.round(erand(s)*8),relId:p.relId||null,capacity:Math.round(p.capacity)};
+    f.investors.push(inv);fundSubscribe(s,f,inv,amt);p.status='Committed';p.amount=amt;{let rate=p.source==='Sales team'?.01:p.source==='Placement agent'?.015:0;if(rate){let com=amt*rate,pd=Math.min(f.firm.cash,com);f.firm.cash-=pd;f.firm.arrears+=com-pd;fundMonthExp(f,com,'Sales commissions')}if(p.by==='team')salesInit(f).rep.won++}
     mail(s,'New investor',`${p.name} (${p.type.toLowerCase()}) invested ${fmt(amt)} in ${f.name}${amt<p.capacity*.4?'. It is a modest first commitment and could grow.':'.'}`,null,p.relId);
     addRep(s,Math.min(1.5,.1+amt/scale(s,2e6,1)),'A new investor backed your fund');
   }else if(roll<chance+.3&&(p.tries||0)<2){
@@ -1055,13 +1056,13 @@ function fundSetOpen(s,open){let f=fundInit(s);if(!f)return false;f.open=!!open;
 function fundUpgrade(s){
   let f=fundInit(s);if(!f||f.team>=FUND_TIERS.length-1)return {ok:false,text:'You already run the largest platform.'};
   let nx=FUND_TIERS[f.team+1];if(f.firm.cash<nx.upgrade)return {ok:false,text:'The firm needs '+fmt(nx.upgrade)+'.'};
-  f.firm.cash-=nx.upgrade;fundMonthExp(f,nx.upgrade);f.team++;mail(s,'Your firm grew',`${f.name} is now a ${nx.name.toLowerCase()} operation. Capacity rises to ${fmt(nx.cap)}. Running costs rise to ${fmt(nx.cost)} a year.`);
+  f.firm.cash-=nx.upgrade;fundMonthExp(f,nx.upgrade,'Platform upgrade');f.team++;mail(s,'Your firm grew',`${f.name} is now a ${nx.name.toLowerCase()} operation. Capacity rises to ${fmt(nx.cap)}. Running costs rise to ${fmt(nx.cost)} a year.`);
   return {ok:true,text:`You upgraded to ${nx.name}.`};
 }
 function fundFirmMove(s,amount,dir){
   let f=fundInit(s);if(!f||!Number.isFinite(amount)||amount<=0)return false;
-  if(dir==='in'){if(s.cash<amount)return false;s.cash-=amount;f.firm.cash+=amount;f.firm.basis=(f.firm.basis||0)+amount;return true}
-  if(f.firm.cash<amount)return false;f.firm.cash-=amount;let roc=Math.min(amount,Math.max(0,f.firm.basis||0)),tax=(amount-roc)*.22;f.firm.basis=(f.firm.basis||0)-roc;s.cash+=amount-tax;book(s,'in','Fund firm draws',amount);if(tax>0){s.taxes+=tax;book(s,'out','Taxes',tax)}return true;
+  if(dir==='in'){if(s.cash<amount)return false;s.cash-=amount;f.firm.cash+=amount;firmMove(f,amount);f.firm.basis=(f.firm.basis||0)+amount;return true}
+  if(f.firm.cash<amount)return false;f.firm.cash-=amount;firmMove(f,-amount);let roc=Math.min(amount,Math.max(0,f.firm.basis||0)),tax=(amount-roc)*.22;f.firm.basis=(f.firm.basis||0)-roc;s.cash+=amount-tax;book(s,'in','Fund firm draws',amount);if(tax>0){s.taxes+=tax;book(s,'out','Taxes',tax)}return true;
 }
 function fundCapital(s,amount,dir){
   let f=fundInit(s);if(!f||!Number.isFinite(amount)||amount<=0)return false;let nav=fundNav(s);
@@ -1083,12 +1084,12 @@ function fundTransfer(s,amount,from,to){
   }
   let tax=0,cost=0,roc=0;
   if(from==='me')s.cash-=amount;
-  else if(from==='firm'){f.firm.cash-=amount;roc=Math.min(amount,Math.max(0,f.firm.basis||0));f.firm.basis=(f.firm.basis||0)-roc}
+  else if(from==='firm'){f.firm.cash-=amount;firmMove(f,-amount);roc=Math.min(amount,Math.max(0,f.firm.basis||0));f.firm.basis=(f.firm.basis||0)-roc}
   else{cost=(f.ownerBasis||0)*Math.min(1,amount/Math.max(1e-9,stake));f.cash-=amount;f.ownerUnits=Math.max(0,f.ownerUnits-amount/nav);f.ownerBasis=Math.max(0,(f.ownerBasis||0)-cost)}
   if(to==='me'){
     tax=from==='firm'?(amount-roc)*.22:from==='fund'?Math.max(0,amount-cost)*.15:0;
     s.cash+=amount-tax;if(from==='firm')book(s,'in','Fund firm draws',amount);if(tax>0){s.taxes+=tax;book(s,'out','Taxes',tax)}
-  }else if(to==='firm'){f.firm.cash+=amount;f.firm.basis=(f.firm.basis||0)+(from==='me'?amount:cost)}
+  }else if(to==='firm'){f.firm.cash+=amount;firmMove(f,amount);f.firm.basis=(f.firm.basis||0)+(from==='me'?amount:cost)}
   else{f.cash+=amount;f.ownerUnits+=amount/nav;f.ownerBasis=(f.ownerBasis||0)+amount}
   syncUnits(f);
   return {ok:true,tax,net:amount-tax,text:'Moved '+fmt(amount)+' from '+N[from]+' to '+N[to]+'.'+(tax>0?' '+fmt(tax)+' of tax was withheld, so you received '+fmt(amount-tax)+'.':'')};
@@ -1124,14 +1125,14 @@ function fundDay(s){
   syncUnits(f);f.nav=fundNav(s);let nav=f.nav,outside=feeUnits(f);
   // management fee: accrues daily on outside capital and is paid by cancelling investor units
   let accrual=outside*nav*f.mgmtFee/365+f.feeArrears,pay=Math.min(f.cash,accrual);
-  if(pay>0){f.cash-=pay;f.firm.cash+=pay;f.fees+=pay;fundMonthRev(f,pay);cancelOutside(f,pay/Math.max(1e-6,nav))}
+  if(pay>0){f.cash-=pay;f.firm.cash+=pay;f.fees+=pay;fundMonthRev(f,pay,'Management fees');cancelOutside(f,pay/Math.max(1e-6,nav))}
   f.feeArrears=Math.max(0,accrual-pay);
   // performance fee crystallizes each quarter on gains above the high-water mark
   if(s.day>0&&s.day%91===0&&f.perfFee>0&&nav>f.hwm&&outside>0){f.perfDue+=(nav-f.hwm)*outside*f.perfFee;f.hwm=nav}
   else if(nav>f.hwm&&f.perfFee===0)f.hwm=nav;
-  if(f.perfDue>0){let p=Math.min(f.cash,f.perfDue);if(p>0){f.cash-=p;f.firm.cash+=p;f.fees+=p;f.perfDue-=p;fundMonthRev(f,p);cancelOutside(f,p/Math.max(1e-6,nav));f.perfPaid=(f.perfPaid||0)+p}}
+  if(f.perfDue>0){let p=Math.min(f.cash,f.perfDue);if(p>0){f.cash-=p;f.firm.cash+=p;f.fees+=p;f.perfDue-=p;fundMonthRev(f,p,'Performance fees');cancelOutside(f,p/Math.max(1e-6,nav));f.perfPaid=(f.perfPaid||0)+p}}
   // the firm pays its running costs
-  let cost=(fundTier(f).cost+staffCostYear(f))/365,due=cost+f.firm.arrears,paid=Math.min(f.firm.cash,due);f.firm.cash-=paid;fundMonthExp(f,Math.min(paid,cost+0));f.firm.arrears=due-paid;
+  let cost=(fundTier(f).cost+staffCostYear(f))/365,due=cost+f.firm.arrears,paid=Math.min(f.firm.cash,due);f.firm.cash-=paid;fundMonthExp(f,fundTier(f).cost/365,'Platform and office');fundMonthExp(f,staffCostYear(f)/365,'Staff payroll');f.firm.arrears=due-paid;
   if(s.day%30===0){let run=cost>0?f.firm.cash/cost:999;if(run<60&&s.day-(f.lowMail??-999)>=90){f.lowMail=s.day;mail(s,run<=0?'Firm cannot pay its bills':'Firm running low on cash',`The firm has about ${Math.max(0,Math.floor(run))} days of running costs left${f.firm.arrears>0?' and owes '+fmt(f.firm.arrears):''}. Move cash into the firm, raise fees or bring in investors. Unpaid salaries make staff leave.`)}if(f.firm.arrears>cost*60&&(f.staff||[]).length){let x=f.staff.pop();mail(s,'Staff walk out',x.name+' left because the firm could not pay salaries.')}}
   syncUnits(f);f.nav=fundNav(s);
   if(s.day%30===0)fundMonth(s,f);
@@ -1150,7 +1151,7 @@ function fundMonth(s,f){
   let ret=nav/Math.max(1e-6,f.lastNav||1)-1,bench=idx/Math.max(1e-6,f.lastIndex||idx)-1,net=ret-f.mgmtFee/12-(f.perfFee>0&&ret>0?ret*f.perfFee:0);
   let aum=fundValue(s),h=f.history;
   h.push({day:s.day,nav,index:idx,aum,alpha:ret-bench,ret,net,bench,flow:f.flowMonth||0});f.history=h.slice(-120);f.flowMonth=0;f.lastNav=nav;f.lastIndex=idx;peerMonth(s,f,bench);peerEffects(s,f);
-  f.firm.months.push({day:s.day,rev:f.firm.curRev,exp:f.firm.curExp});f.firm.months=f.firm.months.slice(-60);f.firm.curRev=0;f.firm.curExp=0;
+  firmStatement(s,f);
   eventRandom(s,()=>{
     let top=0,values=Object.entries(f.holdings).map(([id,q])=>q*(s.companies.find(c=>c.id===id)?.price||0));if(aum>0&&values.length)top=Math.max(...values)/aum;
     let cashPct=aum>0?f.cash/aum:0;
@@ -1214,7 +1215,7 @@ Object.assign(lifeEvents,{
     return {title:i.name+' has concerns',text:`${i.name} wants a call about how the fund is doing and whether the fees are worth it.`,invId:i.id,gift,choices:[['Take the call','Satisfaction +10 · takes a day',true],['Waive a quarter’s fee for them','Costs the firm '+fmt(gift)+' · satisfaction +18',f.firm.cash>=gift],['Send a short email','Satisfaction +3',true]],fallback:2}},
     pick:(s,e,i)=>{let f=s.fund,inv=f.investors.find(x=>x.id===e.invId);if(!inv)return 'They had already moved on.';
       if(i===0){inv.sat=clamp(inv.sat+10,0,100);return 'The call reassured them.'}
-      if(i===1){let g=Math.min(e.gift,f.firm.cash);f.firm.cash-=g;fundMonthExp(f,g);f.cash+=g;inv.units+=g/Math.max(1e-6,fundNav(s));syncUnits(f);inv.sat=clamp(inv.sat+18,0,100);return `You credited them ${fmt(g)}. They were grateful.`}
+      if(i===1){let g=Math.min(e.gift,f.firm.cash);f.firm.cash-=g;fundMonthExp(f,g,'Investor concessions');f.cash+=g;inv.units+=g/Math.max(1e-6,fundNav(s));syncUnits(f);inv.sat=clamp(inv.sat+18,0,100);return `You credited them ${fmt(g)}. They were grateful.`}
       inv.sat=clamp(inv.sat+3,0,100);return 'A short note helped a little.'}},
   seedOffer:{weight:1.5,when:s=>!!s.fund&&s.fund.open&&(s.fund.team||0)<3&&fundTrack(s).months>=2,make:s=>{
     let f=s.fund,amt=roundTo(Math.max(50000,fundAum(s)*(.3+erand(s)*.7)),1000),cut=Math.min(.005,f.mgmtFee);
@@ -1227,8 +1228,8 @@ Object.assign(lifeEvents,{
   fundAudit:{forced:true,weight:0,when:s=>!!s.fund&&(s.fund.investors||[]).length>=1,make:s=>{
     let f=s.fund,full=roundTo(3000+fundTier(f).cost*.12,100),lite=roundTo(full*.4,100);
     return {title:'Annual fund audit',text:'Investors expect an annual audit of the fund and the firm.',full,lite,choices:[['Full independent audit',fmt(full)+' from the firm · investor confidence +5',f.firm.cash>=full],['Limited review',fmt(lite)+' from the firm · investor confidence +1',f.firm.cash>=lite],['Postpone it','Free · investor confidence −5',true]],fallback:2}},
-    pick:(s,e,i)=>{let f=s.fund;if(i===0){f.firm.cash-=e.full;fundMonthExp(f,e.full);f.audited=s.day;for(const x of f.investors)x.sat=clamp(x.sat+5,0,100);addRep(s,.4,'A clean audit');return 'The audit came back clean.'}
-      if(i===1){f.firm.cash-=e.lite;fundMonthExp(f,e.lite);for(const x of f.investors)x.sat=clamp(x.sat+1,0,100);return 'A light review. Investors want more next year.'}
+    pick:(s,e,i)=>{let f=s.fund;if(i===0){f.firm.cash-=e.full;fundMonthExp(f,e.full,'Audit and legal');f.audited=s.day;for(const x of f.investors)x.sat=clamp(x.sat+5,0,100);addRep(s,.4,'A clean audit');return 'The audit came back clean.'}
+      if(i===1){f.firm.cash-=e.lite;fundMonthExp(f,e.lite,'Audit and legal');for(const x of f.investors)x.sat=clamp(x.sat+1,0,100);return 'A light review. Investors want more next year.'}
       for(const x of f.investors)x.sat=clamp(x.sat-5,0,100);return 'Investors were not pleased by the delay.'}}
 });
 /* ---------- v0.21: track record, risk and the peer league table ---------- */
@@ -1271,9 +1272,9 @@ Object.assign(lifeEvents,{
     let f=s.fund,counsel=roundTo(6000+fundTier(f).cost*.1,100),needs=complianceNeeded(s,f)&&!hasCompliance(s,f);
     return {title:'Regulatory examination',text:'A securities regulator has sent a routine examination letter asking for your trade blotters, fee calculations and investor communications.'+(needs?' You have no compliance officer, which will not go unnoticed.':''),counsel,needs,choices:[['Hire outside counsel',fmt(counsel)+' from the firm · very likely clean',f.firm.cash>=counsel],['Handle it yourself','Free · takes your week, riskier'+(needs?' without compliance staff':''),true]],fallback:1}},
     pick:(s,e,i)=>{let f=s.fund;f.examDay=s.day;
-      if(i===0){f.firm.cash-=e.counsel;fundMonthExp(f,e.counsel);if(erand(s)<(e.needs?.82:.95)){addRep(s,.3,'A clean exam');return 'The regulator closed the exam with no findings.'}let fine=roundTo(e.counsel*1.5,100),p=Math.min(f.firm.cash,fine);f.firm.cash-=p;fundMonthExp(f,p);return `A minor deficiency letter, resolved with a ${fmt(p)} penalty.`}
+      if(i===0){f.firm.cash-=e.counsel;fundMonthExp(f,e.counsel,'Audit and legal');if(erand(s)<(e.needs?.82:.95)){addRep(s,.3,'A clean exam');return 'The regulator closed the exam with no findings.'}let fine=roundTo(e.counsel*1.5,100),p=Math.min(f.firm.cash,fine);f.firm.cash-=p;fundMonthExp(f,p);return `A minor deficiency letter, resolved with a ${fmt(p)} penalty.`}
       if(erand(s)<(e.needs?.45:.8)){return 'You answered every request in time. No findings.'}
-      let fine=roundTo(8000+fundTier(f).cost*.2,100),p=Math.min(f.firm.cash,fine);f.firm.cash-=p;fundMonthExp(f,p);for(const x of f.investors)x.sat=clamp(x.sat-4,0,100);addRep(s,-.4,'A regulatory finding');return `The exam found record-keeping gaps. The firm paid a ${fmt(p)} penalty and investors heard about it.`}},
+      let fine=roundTo(8000+fundTier(f).cost*.2,100),p=Math.min(f.firm.cash,fine);f.firm.cash-=p;fundMonthExp(f,p,'Fines and losses');for(const x of f.investors)x.sat=clamp(x.sat-4,0,100);addRep(s,-.4,'A regulatory finding');return `The exam found record-keeping gaps. The firm paid a ${fmt(p)} penalty and investors heard about it.`}},
   fundPoach:{weight:1.2,when:s=>!!s.fund&&(s.fund.staff||[]).length>=1&&fundTrack(s).months>=6,make:s=>{
     let f=s.fund,x=epick(s,f.staff),raise=roundTo(x.salary*.12,100);
     return {title:x.name+' has another offer',text:`A rival firm is trying to hire ${x.name}, your ${(STAFF_ROLES[x.role]?.label||x.role).toLowerCase()}. They would like a conversation about pay.`,sid:x.id,raise,choices:[['Match with a raise','Salary +'+fmt(raise)+' a year · they stay',true],['Let them go','Free · you will need to hire a replacement',true]],fallback:1}},
@@ -1469,14 +1470,14 @@ function fundHire(s,role,sector){
   staffInit(f);let sk=r.skill[0]+erand(s)*(r.skill[1]-r.skill[0]);
   let name=freshName(s,()=>epick(s,FIRST)+' '+epick(s,SURNAMES)),x={id:f.staffId++,role,name,skill:Math.round(sk*100)/100,salary:Math.round(info.salary*(.92+sk*.08)/1000)*1000,hired:s.day};
   if(r.cover)x.sectors=[];
-  f.firm.cash-=info.fee;fundMonthExp(f,info.fee);f.staff.push(x);
+  f.firm.cash-=info.fee;fundMonthExp(f,info.fee,'Recruiting');f.staff.push(x);
   if(r.cover){if(f.coverAuto!==false)autoCover(s,f);else{let have=new Set(f.staff.flatMap(a=>a.sectors||[]));let free=sectors.filter(k=>!have.has(k));x.sectors=[sectors.includes(sector)?sector:free[0]||sectors[0]];while(x.sectors.length<r.cover){let nx=free.find(k=>!x.sectors.includes(k))||sectors.find(k=>!x.sectors.includes(k));x.sectors.push(nx)}}}
   mail(s,'New hire',`${x.name} joined ${f.name} as ${r.label.toLowerCase()}${x.sectors?', covering '+x.sectors.join(' and '):''}. Salary ${fmt(x.salary)} a year. They are fully effective in 30 days.`);
   return {ok:true,text:`${x.name} joined as ${r.label.toLowerCase()}. Recruiter fee ${fmt(info.fee)}.`,person:x};
 }
 function fundFire(s,id){
   let f=fundInit(s),x=(f?.staff||[]).find(p=>p.id===id);if(!x)return {ok:false,text:'No such employee.'};
-  let sev=Math.round(x.salary/12),paid=Math.min(f.firm.cash,sev);f.firm.cash-=paid;fundMonthExp(f,paid);f.firm.arrears+=sev-paid;f.staff=f.staff.filter(p=>p!==x);if(f.coverAuto!==false)autoCover(s,f);
+  let sev=Math.round(x.salary/12),paid=Math.min(f.firm.cash,sev);f.firm.cash-=paid;fundMonthExp(f,sev,'Severance');f.firm.arrears+=sev-paid;f.staff=f.staff.filter(p=>p!==x);if(f.coverAuto!==false)autoCover(s,f);
   return {ok:true,text:`${x.name} left. Severance ${fmt(sev)}.`};
 }
 function fundAssign(s,id,sector,slot=0){
@@ -1651,16 +1652,15 @@ const wealthTier=s=>{let w=Math.max(0,worth(s))/(s.costIndex||1);return w<2.5e4?
 const TIER_NAMES=['Getting started','Building','Comfortable','Wealthy','Ultra-wealthy'];
 
 /* ----- sales desk: delegate pitching within guardrails ----- */
-function salesInit(f){return f.sales??={auto:true,perMonth:0,minTicket:0,budget:0,pause:.95,pitched:0,mon:-1,rep:{found:0,pitched:0,spent:0,won:0}}}
-const pitchQuota=(s,f)=>{let sk=staffSkill(s,f,'sales')+staffSkill(s,f,'head')*1.4;return sk>0?Math.max(3,Math.round(sk*5)):0};
+const MARKET_LEVELS={off:{label:'Off',pct:0,floor:0,desc:'No paid marketing. Leads come only from your reputation and network.'},lean:{label:'Lean',pct:.08,floor:400,desc:'Small, steady spend. Good while the firm is still unprofitable.'},steady:{label:'Steady',pct:.15,floor:1200,desc:'A sensible share of fee income reinvested in finding investors.'},aggressive:{label:'Aggressive',pct:.3,floor:3500,desc:'Grow fast. Costs a large share of fees and needs cash in the firm.'}};
+function salesInit(f){let sl=(f.sales??={auto:true,level:'steady',budget:0,minTicket:0,pitched:0,rep:{found:0,pitched:0,spent:0,won:0}});sl.level??='steady';sl.rep.upsold??=0;sl.rep.upsoldAmt??=0;return sl}
+const pitchQuota=(s,f)=>{let sk=staffSkill(s,f,'sales')+staffSkill(s,f,'head')*1.4;return sk>0?Math.max(6,Math.round(sk*8)):0};
 function fundSetSales(s,o){
   let f=fundInit(s);if(!f)return {ok:false,text:'You do not run a fund.'};let sl=salesInit(f);
-  let per=Math.round(+o.perMonth||0),min=+o.minTicket||0,bud=+o.budget||0,pause=+o.pause;
-  if(per<0||per>40)return {ok:false,text:'Pitches per month must be between 0 (automatic) and 40.'};
-  if(min<0||bud<0)return {ok:false,text:'Amounts cannot be negative.'};
-  if(!(pause>=.5&&pause<=1))return {ok:false,text:'Stop pitching at between 50% and 100% of capacity.'};
-  sl.auto=!!o.auto;sl.perMonth=per;sl.minTicket=Math.round(min);sl.budget=Math.round(bud);sl.pause=pause;
-  return {ok:true,text:sl.auto?'The sales desk will handle pitching within your limits.':'The sales desk will only find leads. You pitch them yourself.'};
+  if(o.level!=null&&!MARKET_LEVELS[o.level])return {ok:false,text:'Pick a marketing level.'};
+  let min=+o.minTicket||0,bud=+o.budget||0;if(min<0||bud<0)return {ok:false,text:'Amounts cannot be negative.'};
+  if(o.level!=null)sl.level=o.level;sl.auto=o.auto==null?sl.auto:!!o.auto;sl.minTicket=Math.round(min);sl.budget=Math.round(bud);
+  return {ok:true,text:sl.auto?'The sales desk will pitch every prospect and look after your existing investors.':'The sales desk will only find leads. You pitch them yourself.'};
 }
 function readyProspects(s,f){return f.prospects.filter(p=>(p.status==='Lead')||(p.status==='Reviewing'&&p.due<=s.day))}
 function fundPitchReady(s,max=99){
@@ -1669,25 +1669,39 @@ function fundPitchReady(s,max=99){
   return {ok:n>0,n,text:n?`Sent the fund materials to ${n} prospect${n>1?'s':''}. Expect answers within two weeks.`:'Nobody is ready to pitch.'};
 }
 function salesDesk(s,f){
-  let sl=salesInit(f),quota=pitchQuota(s,f);if(!sl.auto||quota<=0)return;
-  let mk=monthKey(s.day);if(sl.mon!==mk){sl.mon=mk;sl.pitched=0}
-  let cap=sl.perMonth>0?sl.perMonth:quota;if(sl.pitched>=cap)return;
-  if(fundAum(s)>=fundTier(f).cap*sl.pause)return;
-  let ci=s.costIndex||1,list=f.prospects.filter(p=>((p.status==='Lead'&&s.day-p.day>=3)||(p.status==='Reviewing'&&p.due<=s.day))&&p.capacity>=sl.minTicket*ci).sort((a,b)=>(a.status==='Reviewing'?-1:0)-(b.status==='Reviewing'?-1:0)||b.capacity-a.capacity);
-  for(const p of list){if(sl.pitched>=cap)break;p.status='Pitched';p.by='team';p.due=s.day+4+Math.floor(erand(s)*8);sl.pitched++;sl.rep.pitched++}
+  let sl=salesInit(f);if(!sl.auto||pitchQuota(s,f)<=0||!f.open)return;
+  if(fundAum(s)>=fundTier(f).cap)return;
+  let ci=s.costIndex||1,list=f.prospects.filter(p=>((p.status==='Lead'&&s.day-p.day>=2)||(p.status==='Reviewing'&&p.due<=s.day))&&p.capacity>=sl.minTicket*ci).sort((a,b)=>(a.status==='Reviewing'?-1:0)-(b.status==='Reviewing'?-1:0)||b.capacity-a.capacity);
+  for(const p of list){p.status='Pitched';p.by='team';p.due=s.day+4+Math.floor(erand(s)*8);sl.rep.pitched++}
+}
+const invRoom=i=>Math.max(0,(i.capacity??i.invested*2.5)-i.invested);
+function salesBudget(s,f){
+  let sl=salesInit(f),lv=MARKET_LEVELS[sl.level]||MARKET_LEVELS.steady;if(sl.budget>0)return sl.budget;
+  let m=(f.firm.months||[]).slice(-3),avg=m.length?m.reduce((v,x)=>v+x.rev,0)/m.length:0;return Math.round(Math.max(lv.floor*(s.costIndex||1),lv.pct*avg)*(lv.pct>0?1:0));
 }
 function salesMonth(s,f){
   let sl=salesInit(f),quota=pitchQuota(s,f);if(quota<=0)return;
-  if(sl.auto&&sl.budget>0&&readyProspects(s,f).length<quota*1.5){
-    let left=sl.budget,reserve=(fundTier(f).cost+staffCostYear(f))/365*120;
+  let budget=salesBudget(s,f);
+  if(sl.auto&&f.open&&budget>0&&readyProspects(s,f).length<quota){
+    let left=budget,reserve=(fundTier(f).cost+staffCostYear(f))/365*120;
     for(const key of ['network','referral','letters','webinar','media','conference','investorday','placement']){
       let info=fundMarketInfo(s).find(x=>x.key===key);if(!info||!info.ok||info.cost>left||f.firm.cash-info.cost<reserve)continue;
       let before=f.prospects.length,r=fundMarket(s,key);if(r.ok){left-=info.cost;sl.rep.spent+=info.cost;sl.rep.found+=Math.max(0,f.prospects.length-before)}
     }
   }
+  if(sl.auto&&f.open&&f.investors.length){
+    let skill=staffSkill(s,f,'sales')+staffSkill(s,f,'head')*1.4,calls=Math.min(f.investors.length,Math.ceil(skill*2)),list=f.investors.filter(i=>i.sat>=58&&invRoom(i)>=Math.max(500*(s.costIndex||1),i.invested*.08)&&!f.redemptions.some(r=>r.invId===i.id)).sort((a,b)=>invRoom(b)-invRoom(a)).slice(0,calls);
+    for(const inv of list){
+      if(erand(s)>.16+(inv.sat-58)/160+Math.min(.12,skill*.02))continue;
+      let amt=acceptCapacity(s,f,roundTo(invRoom(inv)*(.2+erand(s)*.4),50));if(amt<=0)continue;
+      fundSubscribe(s,f,inv,amt);sl.rep.upsold++;sl.rep.upsoldAmt+=amt;
+      let com=amt*.005,pd=Math.min(f.firm.cash,com);f.firm.cash-=pd;f.firm.arrears+=com-pd;fundMonthExp(f,com,'Sales commissions');
+      mail(s,'Investor added money',`${inv.name} added ${fmt(amt)} to ${f.name} after a call from your sales desk.`);
+    }
+  }
   let r=sl.rep;
-  if(r.pitched||r.found||r.won){mail(s,'Sales desk report',`Last month your sales desk found ${r.found} lead${r.found===1?'':'s'}, sent ${r.pitched} pitch${r.pitched===1?'':'es'}${r.spent?' and spent '+fmt(r.spent)+' on marketing':''}${r.won?`. ${r.won} investor${r.won>1?'s':''} came in`:''}.`)}
-  sl.rep={found:0,pitched:0,spent:0,won:0};
+  if(r.pitched||r.found||r.won||r.upsold){mail(s,'Sales desk report',`Last month your sales desk found ${r.found} lead${r.found===1?'':'s'}, pitched ${r.pitched}${r.spent?', spent '+fmt(r.spent)+' on marketing':''}${r.won?`, and signed ${r.won} new investor${r.won>1?'s':''}`:''}${r.upsold?`. Existing investors added ${fmt(r.upsoldAmt)}`:''}.`)}
+  sl.rep={found:0,pitched:0,spent:0,won:0,upsold:0,upsoldAmt:0};
 }
 
 /* ----- recurring marketing retainers ----- */
@@ -1705,7 +1719,7 @@ function retainersMonth(s,f){
   for(const [key,r] of Object.entries(RETAINERS)){
     if(!(f.retainers||{})[key])continue;let cost=r.cost(s);
     if(f.firm.cash<cost){delete f.retainers[key];mail(s,'Retainer cancelled',`The firm could not pay for the ${r.label.toLowerCase()}, so it was cancelled.`);continue}
-    f.firm.cash-=cost;fundMonthExp(f,cost);
+    f.firm.cash-=cost;fundMonthExp(f,cost,'Marketing retainers');
     let rate=r.rate*(.8+Math.min(.6,(s.reputation||0)/100)),k=Math.floor(rate)+(erand(s)<rate%1?1:0);
     for(let i=0;i<k&&f.prospects.length<40;i++){let p=newProspect(s,f,{maxTier:r.maxTier,source:r.source});mail(s,'New lead',`${p.name} (${p.type.toLowerCase()}) came in through your ${r.label.toLowerCase()}. Pitch them from the Fundraising tab.`)}
   }
@@ -1723,7 +1737,7 @@ function ownerPayMonth(s,f){
   let m=f.pay?.monthly||0;if(m<=0)return;
   let total=m*1.0765,reserve=(fundTier(f).cost+staffCostYear(f))/365*75;
   if(f.firm.cash-total<reserve){f.pay.skipped=(f.pay.skipped||0)+1;if(s.day-(f.pay.mail??-999)>=90){f.pay.mail=s.day;mail(s,'Owner pay skipped',`${f.name} could not pay your ${fmt(m)} salary without dipping below a 75-day cash cushion. It will try again next month.`)}return}
-  f.firm.cash-=total;fundMonthExp(f,total);s.payroll+=m;s.wages+=m;s.payrollSources??={};s.payrollSources['Your firm']=(s.payrollSources['Your firm']||0)+m;f.pay.paid=(f.pay.paid||0)+m;
+  f.firm.cash-=total;fundMonthExp(f,m,'Your salary');fundMonthExp(f,total-m,'Payroll tax on your salary');s.payroll+=m;s.wages+=m;s.payrollSources??={};s.payrollSources['Your firm']=(s.payrollSources['Your firm']||0)+m;f.pay.paid=(f.pay.paid||0)+m;
 }
 
 /* ----- closing the fund ----- */
@@ -1936,6 +1950,480 @@ function researchDesk(s,f){
 
 function v23Day(s){if(s.day%30===0){lpOffersMonth(s);lifeMonth(s)}paybackDay(s)}
 const fund23Api={wealthTier,TIER_NAMES,fundSetSales,fundPitchReady,readyProspects,pitchQuota,salesInit,RETAINERS,retainerInfo,fundRetainer,fundSetPay,fundCloseQuote,fundClose,businessCloseQuote,closeBusiness,LP_CLASSES,lpAccess,lpCommitted,lpNav,lpCommit,lpSell,lpSellQuote,lpRank,lpDiscount,mortalityRate,endGame,retireNow,legacyOf,autoCover,researchDesk,trackView,campScale};
+/* ---------- v0.24: itemised firm statements and audit ---------- */
+function firmStatement(s,f){
+  let fm=f.firm,rev={},exp={};
+  for(const [k,v] of Object.entries(fm.curItems||{})){if(k[0]==='r')rev[k.slice(2)]=v;else exp[k.slice(2)]=v}
+  let open=fm.stOpen??fm.cash,arrOpen=fm.stArr??(fm.arrears||0),close=fm.cash,move=fm.curMove||0,dArr=(fm.arrears||0)-arrOpen;
+  let other=close-(open+fm.curRev-fm.curExp+dArr+move),tc=(f.tradeCost||0)-(fm.stTrade??(f.tradeCost||0)),tv=(f.tradeVol||0)-(fm.stVol??(f.tradeVol||0));
+  let outside=feeUnits(f)*(f.nav||1),m={day:s.day,rev:fm.curRev,exp:fm.curExp,items:{rev,exp},open,close,move,dArr,other:Math.abs(other)<1?0:other,tradeCost:tc,tradeVol:tv,outside,feeOwed:f.feeArrears||0,perfOwed:f.perfDue||0,billsOwed:fm.arrears||0};
+  fm.months.push(m);fm.months=fm.months.slice(-60);
+  fm.curRev=0;fm.curExp=0;fm.curItems={};fm.curMove=0;fm.stOpen=close;fm.stArr=fm.arrears||0;fm.stTrade=f.tradeCost||0;fm.stVol=f.tradeVol||0;
+  let lines=Object.entries(exp).sort((a,b)=>b[1]-a[1]),net=m.rev-m.exp;
+  mail(s,'Firm statement',`Revenue ${fmt(m.rev)}${Object.entries(rev).map(([k,v])=>` (${k.toLowerCase()} ${fmt(v)})`).join('')}. Costs ${fmt(m.exp)}${lines.slice(0,4).map(([k,v])=>` · ${k.toLowerCase()} ${fmt(v)}`).join('')}. Result ${net>=0?'profit':'loss'} of ${fmt(Math.abs(net))}. Firm cash ${fmt(close)}${m.feeOwed>1?`. Fees owed by the fund and not yet paid: ${fmt(m.feeOwed)}`:''}. Full itemised statements are on the Firm tab.`);
+}
+function fundAudit(s,count=12){
+  let f=fundInit(s);if(!f)return null;let fm=f.firm,all=fm.months,st=all.slice(-count),tier=fundTier(f);
+  let rev={},exp={},rT=0,eT=0;for(const m of st){rT+=m.rev;eT+=m.exp;for(const [k,v] of Object.entries(m.items?.rev||{}))rev[k]=(rev[k]||0)+v;for(const [k,v] of Object.entries(m.items?.exp||{}))exp[k]=(exp[k]||0)+v;if(!m.items)exp['Not itemised (older months)']=(exp['Not itemised (older months)']||0)+m.exp}
+  let n=Math.max(1,st.length),outside=feeUnits(f)*(f.nav||1),feeNow=outside*f.mgmtFee/12;
+  let perfAvg=(rev['Performance fees']||0)/n,last3=all.slice(-3),avg3=k=>last3.length?last3.reduce((v,m)=>v+(m.items?.exp?.[k]||0),0)/last3.length:0;
+  let retain=Object.entries(RETAINERS).reduce((v,[k,r])=>v+((f.retainers||{})[k]?r.cost(s):0),0),pay=(f.pay?.monthly||0)*1.0765;
+  let fixed=tier.cost/12+staffCostYear(f)/12+pay+retain,variable=avg3('Marketing')+avg3('Sales commissions')+avg3('Recruiting'),recurring=fixed+variable;
+  let breakeven=f.mgmtFee>0?(fixed+variable)*12/f.mgmtFee:Infinity,run=feeNow+perfAvg*.5-recurring;
+  let find=[],add=(lvl,title,text)=>find.push({level:lvl,title,text});
+  let net=rT-eT,top=Object.entries(exp).sort((a,b)=>b[1]-a[1]);
+  if(st.length&&net<0)add('red',`The firm lost ${fmt(-net)} over the last ${st.length} month${st.length>1?'s':''}`,`Revenue was ${fmt(rT)} and costs were ${fmt(eT)}. The largest costs were ${top.slice(0,3).map(([k,v])=>`${k.toLowerCase()} (${fmt(v)}, ${Math.round(v/Math.max(1,eT)*100)}%)`).join(', ')}.`);
+  else if(st.length)add('green',`The firm made ${fmt(net)} over the last ${st.length} month${st.length>1?'s':''}`,`Revenue ${fmt(rT)}, costs ${fmt(eT)}.`);
+  if(run<0)add('red',`Today’s run rate is ${fmt(-run*12)} a year below break-even`,`At the fund’s current size the firm earns about ${fmt((feeNow+perfAvg*.5)*12)} a year in fees and spends about ${fmt(recurring*12)} on recurring costs (platform ${fmt(tier.cost)}, staff ${fmt(staffCostYear(f))}${pay?`, your salary and tax ${fmt(pay*12)}`:''}${retain?`, retainers ${fmt(retain*12)}`:''}${variable?`, marketing and commissions about ${fmt(variable*12)}`:''}). Break-even needs about ${isFinite(breakeven)?fmt(breakeven):'more fee income'} of outside money; you have ${fmt(outside)}.`);
+  if(f.feeArrears>Math.max(200,feeNow*.6))add('amber',`The fund owes the firm ${fmt(f.feeArrears)} in management fees it cannot pay`,`Fees accrue every day but are only paid out of the fund’s cash. The fund is almost fully invested, so the fees pile up on paper while the firm’s own bank balance falls. Sell some holdings from the Trading tab, or hold more cash, to let the fees flow.`);
+  if(f.perfDue>Math.max(500,feeNow))add('amber',`${fmt(f.perfDue)} of performance fees are owed and unpaid`,'They are paid out of fund cash as it becomes available.');
+  if(pay>0&&rT>0&&pay*st.length/rT>.4)add('amber',`Your salary and payroll tax are ${Math.round(pay*st.length/rT*100)}% of revenue`,'The firm is paying you more than it can sustainably earn. Lower your pay on the Firm tab, or grow outside money first.');
+  if(rT>0&&(exp['Marketing']||0)+(exp['Marketing retainers']||0)>rT*.35)add('amber','Marketing is more than a third of revenue',`Marketing and retainers cost ${fmt((exp['Marketing']||0)+(exp['Marketing retainers']||0))} against ${fmt(rT)} of revenue. Lower the marketing level on the Fundraising tab until fee income catches up.`);
+  if((exp['Sales commissions']||0)>rT*.2&&rT>0)add('blue','Sales commissions are a large share of revenue',`Commissions of ${fmt(exp['Sales commissions'])}. They are a one-off cost per investor won and pay back through fees over time.`);
+  let tcYear=st.reduce((v,m)=>v+(m.tradeCost||0),0),aum=fundAum(s);
+  if(aum>0&&tcYear/n*12/aum>.006)add('amber',`Trading costs are about ${(tcYear/n*12/aum*100).toFixed(1)}% of the fund a year`,`That cost comes out of investors’ returns, not the firm’s revenue. It makes the fund harder to grow. Lower turnover with a slower rebalance or wider drift tolerance.`);
+  let runway=recurring>0?fm.cash/recurring:99;
+  if(runway<4)add(runway<2?'red':'amber',`The firm has about ${Math.max(0,runway).toFixed(1)} months of cash`,`Move cash into the firm from the Firm tab, cut costs, or raise outside money.`);
+  let rec=st.filter(m=>m.items).map(m=>Math.abs(m.other||0)).reduce((a,b)=>a+b,0);
+  return {months:st,rev,exp,rT,eT,net,top,find,recurring,fixed,variable,feeNow,run,breakeven,outside,runway,tradeCost:tcYear,unreconciled:rec,feeOwed:f.feeArrears||0,billsOwed:fm.arrears||0};
+}
+function statementCsv(s){
+  let f=fundInit(s);if(!f)return '';let rows=[['Month','Line','Type','Amount']];
+  for(const m of f.firm.months){let d=calDate(m.day).toISOString().slice(0,7);if(m.items){for(const [k,v] of Object.entries(m.items.rev))rows.push([d,k,'Revenue',v.toFixed(2)]);for(const [k,v] of Object.entries(m.items.exp))rows.push([d,k,'Cost',v.toFixed(2)])}else{rows.push([d,'Revenue','Revenue',m.rev.toFixed(2)]);rows.push([d,'Costs (not itemised)','Cost',m.exp.toFixed(2)])}rows.push([d,'Firm cash at month end','Balance',(m.close??0).toFixed(2)])}
+  return rows.map(r=>r.map(x=>/[",\n]/.test(String(x))?'"'+String(x).replace(/"/g,'""')+'"':x).join(',')).join('\n');
+}
+const fund24Api={fundSubscribe,acceptCapacity,MARKET_LEVELS,salesBudget,invRoom,fundAudit,statementCsv,firmStatement};
+
+/* ---------- v0.24: funds, bonds, commodities, crypto and options ---------- */
+function mkRand(s){let m=(s.mkRng??((s.seed^0x4b1d77c3)>>>0||1));m=(m+0x6D2B79F5)>>>0;s.mkRng=m;let t=m;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return((t^t>>>14)>>>0)/4294967296}
+function mkNorm(s){return (mkRand(s)+mkRand(s)+mkRand(s)+mkRand(s)+mkRand(s)+mkRand(s)-3)*Math.SQRT2}
+const INSTR_BASE=[
+  {id:'DIVD',name:'High Dividend ETF',kind:'etf',group:'Funds',desc:'The twelve highest-yielding companies, equal weight. Steadier ride, income reinvested.',er:.0035,yld:.034,sp:.0008},
+  {id:'VALU',name:'Value ETF',kind:'etf',group:'Funds',desc:'Twelve companies with the lowest price to earnings. Does best when markets rotate to cheap stocks.',er:.003,yld:.02,sp:.0008},
+  {id:'GRWT',name:'Growth ETF',kind:'etf',group:'Funds',desc:'The twelve fastest-growing companies. Big swings, big upside.',er:.003,yld:.005,sp:.0008},
+  {id:'REIT',name:'Real Estate ETF',kind:'reit',group:'Funds',desc:'A basket of listed property owners. Follows regional property prices and falls when interest rates rise.',er:.004,yld:.03,sp:.0012},
+  {id:'BOND',name:'Aggregate Bond Fund',kind:'bond',group:'Bonds',dur:6.5,prem:.012,er:.0005,desc:'A broad mix of government and corporate bonds. Rises when rates fall, falls when they rise.',sp:.0008},
+  {id:'TBIL',name:'Treasury Bill Fund',kind:'bond',group:'Bonds',dur:.3,prem:-.002,er:.0005,desc:'Very short government bills. About as safe as it gets and earns roughly the policy rate.',sp:.0003},
+  {id:'HYLD',name:'High-Yield Bond Fund',kind:'bond',group:'Bonds',dur:3.8,prem:.045,beta:.3,er:.004,desc:'Lower-rated corporate bonds. Pays more, but can drop sharply in a recession.',sp:.002},
+  {id:'GOLD',name:'Gold',kind:'cmdty',group:'Commodities',vol:.15,er:.004,desc:'A store of value that tends to hold up when inflation is high and real rates are low. Pays nothing.',sp:.0008},
+  {id:'OIL',name:'Crude Oil Fund',kind:'cmdty',group:'Commodities',vol:.34,er:.007,desc:'Follows the oil price. Volatile and cyclical.',sp:.002},
+  {id:'NKC',name:'Nakamoto Coin',kind:'crypto',group:'Crypto',vol:.62,desc:'The original cryptocurrency. Moves in boom-and-bust cycles of a few years.',sp:.004},
+  {id:'LMN',name:'Lumen',kind:'crypto',group:'Crypto',vol:.85,desc:'A programmable-money platform. Rises faster in booms and falls harder in busts.',sp:.007},
+  {id:'MEME',name:'MoonDog',kind:'crypto',group:'Crypto',vol:1.4,desc:'A joke coin with no purpose. Rare enormous spikes, and a strong tendency to fade to nothing.',sp:.02}
+];
+const instrTick=sec=>'X'+String(sec).replace(/[^A-Za-z]/g,'').slice(0,3).toUpperCase();
+function instruments(s){
+  let secs=[...new Set(s.companies.map(c=>c.sector))];
+  return [{id:'MCX',name:'MCX Index Fund',kind:'index',group:'Funds',desc:'Owns the whole market at a tiny cost. Bought and sold from Banking or here.',er:.0005,yld:.016,sp:.0005},
+    ...secs.map(x=>({id:'S:'+x,name:x+' Select ETF',tick:instrTick(x),kind:'etf',group:'Funds',sector:x,desc:'Every '+x.toLowerCase()+' company, weighted by size. Concentrated in one part of the economy.',er:.0030,yld:.015,sp:.001})),
+    ...INSTR_BASE];
+}
+const instrById=(s,id)=>instruments(s).find(x=>x.id===id);
+function mkInit(s){
+  if(s.mk)return s.mk;
+  let mk=s.mk={px:{},hist:{},mh:{},cyc:mkRand(s)*6.2832,prevRate:s.market.rate,idx:[s.market.index||1000],last:s.day,lastPI:1,fac:{},facDay:-99,start:{}};
+  for(const x of instruments(s)){if(x.id==='MCX')continue;mk.px[x.id]=100;mk.hist[x.id]=[100];mk.mh[x.id]=[100]}
+  return mk;
+}
+const regPI=s=>{let r=Object.values(s.regions||{});return r.length?r.reduce((v,x)=>v+x.priceIndex,0)/r.length:1};
+function mkPrice(s,id){if(id==='MCX')return indexPrice(s);let mk=mkInit(s);return mk.px[id]??100}
+function mkDay(s){
+  let mk=mkInit(s);if(mk.last===s.day)return;mk.last=s.day;
+  for(const x of instruments(s)){if(x.id!=='MCX'&&mk.px[x.id]==null){mk.px[x.id]=100;mk.hist[x.id]=[100];mk.mh[x.id]=[100]}}
+  let open=marketOpen(s),idx=s.market.index||1000,idxRet=idx/Math.max(1,mk.idx.at(-1))-1;mk.idx.push(idx);if(mk.idx.length>90)mk.idx.shift();
+  let dr=s.market.rate-mk.prevRate;mk.prevRate=s.market.rate;
+  let rets={},sec={},allW=0,allR=0;
+  for(const c of s.companies){if(!c.alive)continue;let h=c.history,n=h?.length||0;if(n<2)continue;let r=h[n-1]/h[n-2]-1;if(!Number.isFinite(r))continue;rets[c.id]=r;let e=sec[c.sector]??={w:0,r:0},w=Math.max(1,c.price*c.shares);e.w+=w;e.r+=w*r;allW+=w;allR+=w*r}
+  if(s.day-mk.facDay>=30||!mk.fac.DIVD){mk.facDay=s.day;let L=s.companies.filter(c=>c.alive&&c.price*c.shares>2e8),top=(f)=>L.slice().sort(f).slice(0,12).map(c=>c.id);mk.fac={DIVD:top((a,b)=>b.yld-a.yld),VALU:top((a,b)=>(a.pe>0?a.pe:99)-(b.pe>0?b.pe:99)),GRWT:top((a,b)=>b.growth-a.growth)}}
+  let pi=regPI(s),piRet=pi/Math.max(1e-6,mk.lastPI)-1;if(piRet!==0)mk.lastPI=pi;
+  mk.cyc=(mk.cyc+6.2832/1460)%6.2832;
+  let infl=s.market.inflation||.025,rec=s.market.regime==='Recession';
+  for(const x of instruments(s)){
+    if(x.id==='MCX')continue;let px=mk.px[x.id],ret=0,crypto=x.kind==='crypto';
+    if(!crypto&&!open)continue;
+    let mktR=allW?allR/allW:0;
+    if(x.sector){let e=sec[x.sector];ret=idxRet+.5*((e&&e.w?e.r/e.w:0)-mktR)+(x.yld-x.er)/365+.0003*mkNorm(s)}
+    else if(mk.fac[x.id]){let l=mk.fac[x.id].map(id=>rets[id]||0);ret=idxRet+.3*(l.reduce((a,b)=>a+b,0)/Math.max(1,l.length)-mktR)+(x.yld-x.er)/365+.0004*mkNorm(s)}
+    else if(x.kind==='reit'){ret=x.yld/365+piRet*.5+.25*idxRet-8*dr+.004*mkNorm(s)-x.er/365}
+    else if(x.kind==='bond'){
+      let y=Math.max(0,s.market.rate+x.prem+(x.id==='HYLD'&&rec?.025:0));ret=y/365-x.dur*dr+.0011*mkNorm(s)*Math.min(2,x.dur/3+.3)-x.er/365+(x.beta||0)*idxRet;
+      if(x.id==='HYLD'&&mkRand(s)<(rec?.0016:.0003))ret-=.025+mkRand(s)*.04;
+    }else if(x.id==='GOLD'){ret=(infl+.012-Math.max(0,s.market.rate-infl)*.3)/365+x.vol/Math.sqrt(365)*mkNorm(s)-.1*idxRet-x.er/365+(rec?.0002:0)}
+    else if(x.id==='OIL'){ret=(infl+.025+(s.market.growth||0)*.5)/365+x.vol/Math.sqrt(365)*mkNorm(s)-x.er/365+.15*idxRet}
+    else if(crypto){
+      let amp=x.id==='NKC'?.7:x.id==='LMN'?.8:.3,base=(x.id==='NKC'?.3:x.id==='LMN'?.36:-.5)+amp*Math.sin(mk.cyc+(x.id==='LMN'?.5:x.id==='MEME'?1.1:0))-Math.max(0,s.market.rate-.04)*2;
+      ret=Math.exp((base-.5*x.vol*x.vol)/365+x.vol/Math.sqrt(365)*mkNorm(s)+.5*idxRet)-1;
+      let jp=x.id==='NKC'?.0007:x.id==='LMN'?.0013:.003;if(mkRand(s)<jp){let up=x.id==='MEME'?mkRand(s)<.45:mkRand(s)<.3;ret+=up?(x.id==='MEME'?.6+mkRand(s)*1.4:.12+mkRand(s)*.15):-(.2+mkRand(s)*(x.id==='MEME'?.5:.25))}
+    }
+    px=Math.max(x.kind==='crypto'?.01:1,px*(1+Math.max(-.6,ret)));mk.px[x.id]=+px.toFixed(4);let h=mk.hist[x.id];h.push(mk.px[x.id]);if(h.length>150)h.shift();
+  }
+  if(s.day%30===0){for(const x of instruments(s)){if(x.id==='MCX')continue;let m=mk.mh[x.id]??=[100];m.push(mk.px[x.id]);if(m.length>120)m.shift()}if(s.day%90===0)cryptoRisk(s)}
+}
+function instrStats(s,id){
+  let mk=mkInit(s),h=mk.hist[id]||[],m=mk.mh[id]||[],px=mkPrice(s,id),at=(a,k)=>a.length>k?a[a.length-1-k]:a[0];
+  if(id==='MCX'){let i=mk.idx;return {px,r1m:null,r3m:null,r12:null,hist:i.slice(-80).map(v=>v/(i.at(-1)||1)*px)}}
+  return {px,r1m:px/Math.max(1e-6,at(h,21))-1,r3m:m.length>3?px/Math.max(1e-6,at(m,3))-1:null,r12:m.length>12?px/Math.max(1e-6,at(m,12))-1:null,hist:h.slice()};
+}
+function cryptoRisk(s){
+  let held=Object.entries(s.assets||{}).filter(([id,a])=>a.units>0&&id&&instrById(s,id)?.kind==='crypto'&&!a.cold);if(!held.length)return;
+  if(mkRand(s)<.05){let lost=0;for(const [id,a] of held){let loss=.35;lost+=a.units*mkPrice(s,id)*loss;a.units*=1-loss;a.cost*=1-loss}mail(s,'Crypto exchange hacked',`An exchange where you keep coins was hacked. About ${fmt(lost)} of your holdings there was lost and will not come back. Coins moved to cold storage are not exposed.`)}
+}
+/* ----- trading the assets ----- */
+function assetQuote(s,id){
+  let x=instrById(s,id);if(!x||id==='MCX')return null;let px=mkPrice(s,id),crypto=x.kind==='crypto',ok=crypto||marketOpen(s);
+  return {x,px,spread:x.sp,fee:crypto?.001:0,ok,why:ok?'':'Markets are closed'+(marketHoliday(s.day)?' for '+marketHoliday(s.day):' on weekends')+'. Crypto trades every day.'};
+}
+function assetBuy(s,id,amount){
+  let q=assetQuote(s,id);if(!q)return {ok:false,text:'Not available.'};amount=+amount;
+  if(!Number.isFinite(amount)||amount<1)return {ok:false,text:'Enter an amount of at least $1.'};
+  if(!q.ok)return {ok:false,text:q.why};if(amount>s.cash+1e-6)return {ok:false,text:'You only have '+fmt(s.cash)+' in checking.'};
+  let units=amount*(1-q.spread-q.fee)/q.px,a=(s.assets??={})[id]??={units:0,cost:0,since:s.day,cold:false};
+  a.since=(a.since*a.units+s.day*units)/Math.max(1e-9,a.units+units);a.units+=units;a.cost+=amount;s.cash-=amount;
+  log(s,'Bought '+q.x.name+' for '+fmt(amount));return {ok:true,text:`Bought ${units.toFixed(units<10?4:2)} ${q.x.tick||q.x.id} at ${fmt(q.px*(1+q.spread))}. Spread and fees cost ${fmt(amount*(q.spread+q.fee))}.`,units};
+}
+function taxRealize(s,gain,heldDays,note='Taxes'){
+  let tax=0;if(gain<0)s.taxLoss=(s.taxLoss||0)-gain;
+  else if(gain>0){let off=Math.min(s.taxLoss||0,gain);s.taxLoss=(s.taxLoss||0)-off;tax=(gain-off)*(heldDays>365?.15:.24)}
+  if(tax>0){s.taxes+=tax;book(s,'out',note,tax)}return tax;
+}
+function assetSell(s,id,units,all=false){
+  let q=assetQuote(s,id),a=(s.assets||{})[id];if(!q||!a||a.units<=0)return {ok:false,text:'You do not hold any.'};
+  if(!q.ok)return {ok:false,text:q.why};units=all?a.units:+units;if(!Number.isFinite(units)||units<=0||units>a.units+1e-9)return {ok:false,text:'Enter a quantity up to '+a.units.toFixed(4)+'.'};
+  units=Math.min(units,a.units);let frac=units/a.units,proceeds=units*q.px*(1-q.spread-q.fee),basis=a.cost*frac,tax=taxRealize(s,proceeds-basis,s.day-a.since);
+  s.cash+=proceeds-tax;a.units-=units;a.cost-=basis;if(a.units<1e-9)delete s.assets[id];
+  log(s,'Sold '+q.x.name+' for '+fmt(proceeds));return {ok:true,text:`Sold for ${fmt(proceeds)}${tax>0?', paying '+fmt(tax)+' in tax on the gain':proceeds<basis?'. The loss can offset future gains':''}.`,proceeds,tax};
+}
+function assetCustody(s,id,cold){
+  let a=(s.assets||{})[id];if(!a)return {ok:false,text:'You do not hold any.'};if(instrById(s,id)?.kind!=='crypto')return {ok:false,text:'Only crypto has custody options.'};
+  let fee=scale(s,90);if(cold&&!a.cold){if(s.cash<fee)return {ok:false,text:'A hardware wallet costs '+fmt(fee)+'.'};s.cash-=fee;book(s,'out','Hardware wallet',fee);a.cold=true;return {ok:true,text:'Moved to cold storage. It cannot be hacked from an exchange, but selling takes the same time.'}}
+  a.cold=!!cold;return {ok:true,text:cold?'In cold storage.':'Moved back to an exchange.'};
+}
+function assetsValue(s){let v=0;for(const [id,a] of Object.entries(s.assets||{}))v+=a.units*mkPrice(s,id);return v}
+/* ----- options ----- */
+const OPT_FEE=.65,OPT_MAX=300;
+function ncdf(x){let t=1/(1+.2316419*Math.abs(x)),d=.3989423*Math.exp(-x*x/2),p=d*t*(.3193815+t*(-.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p}
+function bs(S,K,T,r,q,v,type){
+  if(T<=0){return {price:Math.max(0,type==='call'?S-K:K-S),delta:type==='call'?(S>K?1:0):(S<K?-1:0),theta:0}}
+  let sq=v*Math.sqrt(T),d1=(Math.log(S/K)+(r-q+v*v/2)*T)/sq,d2=d1-sq,eq=Math.exp(-q*T),er=Math.exp(-r*T);
+  let call=S*eq*ncdf(d1)-K*er*ncdf(d2),put=K*er*ncdf(-d2)-S*eq*ncdf(-d1),phi=Math.exp(-d1*d1/2)*.3989423;
+  let theta=(-(S*eq*phi*v)/(2*Math.sqrt(T))-(type==='call'?1:-1)*r*K*er*ncdf(type==='call'?d2:-d2)+(type==='call'?1:-1)*q*S*eq*ncdf(type==='call'?d1:-d1))/365;
+  return {price:type==='call'?call:put,delta:type==='call'?eq*ncdf(d1):eq*(ncdf(d1)-1),theta,vega:S*eq*phi*Math.sqrt(T)/100};
+}
+function optUnder(s,und){
+  if(und==='MCX'){let mk=mkInit(s),i=mk.idx.slice(-41),rs=[];for(let k=1;k<i.length;k++)rs.push(Math.log(i[k]/Math.max(1,i[k-1])));let m=rs.reduce((a,b)=>a+b,0)/Math.max(1,rs.length),sd=Math.sqrt(rs.reduce((a,b)=>a+(b-m)*(b-m),0)/Math.max(1,rs.length)),rv=sd*Math.sqrt(252);return {S:s.market.index||1000,mult:10,q:.016,vol:clamp(rv*.6+.15*.4,.1,.8),name:'MCX Index',alive:true,liq:0,idx:true}}
+  let c=s.companies.find(x=>x.id===und);if(!c)return null;
+  return {S:c.price,mult:100,q:Math.max(0,c.yld||0),vol:clamp((c.vol||.015)*Math.sqrt(252),.1,1.6),name:c.name,ticker:c.ticker,alive:c.alive,liq:clamp(1-Math.log10(Math.max(1e6,c.price*c.shares)/1e6)/4,0,1),idx:false};
+}
+function optStep(S){return S<25?1:S<100?2.5:S<250?5:S<1000?10:25}
+function optExpiries(s){let out=[];for(const n of [7,14,28,56,91,182]){let d=s.day+n;d+=(4-d%7+7)%7;if(!out.includes(d))out.push(d)}return out}
+function optionQuote(s,und,type,strike,exp){
+  let u=optUnder(s,und);if(!u)return null;let T=Math.max(0,exp-s.day)/365,S=u.alive?u.S:0.01,k=strike,mny=Math.log(Math.max(1e-6,k)/S);
+  let iv=clamp(u.vol*(1.08+(s.market.regime==='Recession'?.12:0))+.45*Math.max(0,-mny)*(1/Math.sqrt(Math.max(.05,T)+.2))*.35-.06*Math.max(0,mny)+(T<.1?.04:0),.12,2.5);
+  let g=bs(S,k,T,s.market.rate,u.q,iv,type),mid=g.price,half=Math.max(.02,mid*(.012+.05*u.liq)+.01*S*u.liq*.05+(u.idx?.01:0));
+  let bid=Math.max(0,+(mid-half).toFixed(2)),ask=+(Math.max(.05,mid+half)).toFixed(2);if(bid<.05)bid=0;
+  return {und,type,strike:k,exp,T,S,mult:u.mult,mid:+mid.toFixed(2),bid,ask,iv,delta:g.delta,theta:g.theta,vega:g.vega,name:u.name,ticker:u.ticker||'MCX',intrinsic:Math.max(0,type==='call'?S-k:k-S)};
+}
+function optionChain(s,und,exp){
+  let u=optUnder(s,und);if(!u)return null;let step=optStep(u.S),atm=Math.round(u.S/step)*step,rows=[];
+  for(let i=-6;i<=6;i++){let k=+(atm+i*step).toFixed(2);if(k<=0)continue;rows.push({strike:k,call:optionQuote(s,und,'call',k,exp),put:optionQuote(s,und,'put',k,exp)})}
+  return {u,rows,step,atm};
+}
+const optPledged=(s,und)=>(s.options||[]).filter(o=>o.und===und&&o.side==='short'&&o.type==='call').reduce((v,o)=>v+o.n*o.mult,0);
+function optionOpen(s,o){
+  let n=Math.floor(+o.n),u=optUnder(s,o.und);if(!u||!u.alive)return {ok:false,text:'That underlying is not available.'};
+  if(!(n>=1&&n<=100))return {ok:false,text:'Trade 1 to 100 contracts at a time.'};
+  if(!['call','put'].includes(o.type)||!['buy','sell'].includes(o.side))return {ok:false,text:'Choose a call or put and buy or sell.'};
+  if(!marketOpen(s))return {ok:false,text:'Markets are closed.'};
+  if(!optExpiries(s).includes(o.exp)&&!(s.options||[]).some(x=>x.exp===o.exp))return {ok:false,text:'That expiry is not listed.'};
+  let step=optStep(u.S);if(!Number.isFinite(+o.strike)||Math.abs((+o.strike/step)-Math.round(+o.strike/step))>1e-6||Math.abs(Math.log(+o.strike/u.S))>.5)return {ok:false,text:'That strike is not listed.'};
+  if((s.options||[]).reduce((v,x)=>v+x.n,0)+n>OPT_MAX)return {ok:false,text:'You can hold at most '+OPT_MAX+' contracts.'};
+  let q=optionQuote(s,o.und,o.type,+o.strike,o.exp),fee=OPT_FEE*n;s.options??=[];
+  if(o.side==='buy'){
+    if(q.ask<=0)return {ok:false,text:'No offer.'};let cost=q.ask*q.mult*n+fee;if(cost>s.cash+1e-6)return {ok:false,text:'You need '+fmt(cost)+' in checking.'};
+    s.cash-=cost;s.options.push({id:s.nextId++,und:o.und,type:o.type,strike:q.strike,exp:o.exp,n,mult:q.mult,side:'long',px:q.ask,day:s.day,col:0,name:q.name,ticker:q.ticker});
+    log(s,'Bought '+n+' '+q.ticker+' '+q.strike+' '+o.type+'s');return {ok:true,text:`Bought ${n} ${q.ticker} ${q.strike} ${o.type}${n>1?'s':''} expiring ${dateStr(o.exp)} for ${fmt(cost)}. You can lose at most that.`};
+  }
+  if(u.idx)return {ok:false,text:'You cannot sell index options. You can only buy them.'};
+  if(q.bid<=0)return {ok:false,text:'No bid. The premium is too small to sell.'};
+  let col=0;
+  if(o.type==='call'){let free=(s.holdings[o.und]||0)-optPledged(s,o.und);if(free<u.mult*n)return {ok:false,text:`A covered call needs ${u.mult*n} shares of ${u.ticker} that are not already pledged. You have ${Math.max(0,free)} free.`}}
+  else{col=q.strike*q.mult*n;if(col>s.cash+1e-6)return {ok:false,text:'A cash-secured put sets aside '+fmt(col)+' in case you are assigned shares. You have '+fmt(s.cash)+'.'}}
+  let credit=q.bid*q.mult*n-fee;s.cash+=credit-col;s.optCol=(s.optCol||0)+col;
+  s.options.push({id:s.nextId++,und:o.und,type:o.type,strike:q.strike,exp:o.exp,n,mult:q.mult,side:'short',px:q.bid,day:s.day,col,name:q.name,ticker:q.ticker});
+  log(s,'Sold '+n+' '+q.ticker+' '+q.strike+' '+o.type+'s');return {ok:true,text:`Sold ${n} ${o.type==='call'?'covered call':'cash-secured put'}${n>1?'s':''} for ${fmt(credit)} of premium. ${o.type==='call'?'If the stock is above '+fmt(q.strike)+' at expiry your shares are sold at that price.':fmt(col)+' is set aside. If the stock is below '+fmt(q.strike)+' at expiry you buy the shares at that price.'}`};
+}
+function optionMark(s,o){let q=optionQuote(s,o.und,o.type,o.strike,o.exp);if(!q)return {bid:0,ask:0,q:null};return {bid:q.bid,ask:q.ask,q}}
+function optionClose(s,id){
+  let i=(s.options||[]).findIndex(x=>x.id===id),o=s.options?.[i];if(!o)return {ok:false,text:'Position not found.'};if(!marketOpen(s))return {ok:false,text:'Markets are closed.'};
+  let m=optionMark(s,o),fee=OPT_FEE*o.n,gain,held=s.day-o.day;
+  if(o.side==='long'){let pr=m.bid*o.mult*o.n-fee;s.cash+=pr;gain=pr-(o.px*o.mult*o.n+fee);let tax=taxRealize(s,gain,held);s.cash-=tax;s.options.splice(i,1);return {ok:true,text:`Sold to close for ${fmt(pr)}. ${gain>=0?'Gain':'Loss'} ${fmt(Math.abs(gain))}${tax>0?', tax '+fmt(tax):''}.`}}
+  let cost=m.ask*o.mult*o.n+fee;if(cost>s.cash+o.col+1e-6)return {ok:false,text:'You need '+fmt(cost)+' to buy it back.'};
+  s.cash+=o.col-cost;s.optCol=Math.max(0,(s.optCol||0)-o.col);gain=o.px*o.mult*o.n-cost;let tax=taxRealize(s,gain,0);s.cash-=tax;s.options.splice(i,1);
+  return {ok:true,text:`Bought back for ${fmt(cost)}. ${gain>=0?'Kept':'Lost'} ${fmt(Math.abs(gain))} of the premium${tax>0?', tax '+fmt(tax):''}.`};
+}
+function optionsValue(s){
+  if(!(s.options||[]).length)return s.optCol||0;let v=s.optCol||0;
+  for(const o of s.options){let m=optionMark(s,o);v+=(o.side==='long'?m.bid:-m.ask)*o.mult*o.n}return v;
+}
+function optionsDay(s){
+  if(!(s.options||[]).length||!marketOpen(s))return;
+  for(const o of s.options.slice()){
+    if(o.exp>s.day)continue;let u=optUnder(s,o.und),S=u&&u.alive?u.S:0,itm=o.type==='call'?S>o.strike:S<o.strike,intr=Math.max(0,o.type==='call'?S-o.strike:o.strike-S),held=s.day-o.day,label=`${o.ticker} ${o.strike} ${o.type}`;
+    s.options=s.options.filter(x=>x!==o);
+    if(o.side==='long'){
+      let val=intr*o.mult*o.n,gain=val-o.px*o.mult*o.n-OPT_FEE*o.n,tax=taxRealize(s,gain,held);s.cash+=val-tax;
+      mail(s,'Option expired',itm&&val>0?`Your ${o.n} ${label}${o.n>1?'s':''} expired in the money and paid ${fmt(val)}.`:`Your ${o.n} ${label}${o.n>1?'s':''} expired worthless. You lost the ${fmt(o.px*o.mult*o.n)} premium.`);
+    }else if(o.type==='call'){
+      if(itm){let sh=o.mult*o.n,have=Math.min(sh,s.holdings[o.und]||0),basis=(s.basis?.[o.und]||0),proceeds=o.strike*have,gain=(o.strike-basis)*have+o.px*o.mult*o.n,tax=taxRealize(s,gain,Math.max(366*0,s.day-(s.basisDay?.[o.und]??s.day)));
+        s.cash+=proceeds-tax;s.holdings[o.und]=(s.holdings[o.und]||0)-have;if(s.holdings[o.und]<=0){delete s.holdings[o.und];delete s.basis?.[o.und];delete s.basisDay?.[o.und]}
+        mail(s,'Shares called away',`Your covered ${label} finished in the money. ${have} shares were sold at ${fmt(o.strike)} for ${fmt(proceeds)}. You kept the ${fmt(o.px*o.mult*o.n)} premium.`)}
+      else{let gain=o.px*o.mult*o.n,tax=taxRealize(s,gain,0);s.cash-=tax;mail(s,'Option expired',`Your covered ${label} expired worthless. You kept the ${fmt(gain)} premium.`)}
+    }else{
+      s.optCol=Math.max(0,(s.optCol||0)-o.col);
+      if(itm){let sh=o.mult*o.n,cost=o.strike*sh;s.holdings[o.und]=(s.holdings[o.und]||0)+sh;s.basis??={};let old=(s.holdings[o.und]-sh),ub=o.strike-o.px/1;s.basis[o.und]=((s.basis[o.und]||0)*old+ub*sh)/(old+sh);s.basisDay??={};if(!old)s.basisDay[o.und]=s.day;s.cash+=o.col-cost;
+        mail(s,'Shares put to you',`Your cash-secured ${label} finished in the money. You bought ${sh} shares at ${fmt(o.strike)} for ${fmt(cost)}, which was set aside. The ${fmt(o.px*o.mult*o.n)} premium lowers your cost to ${fmt(ub)} a share.`)}
+      else{s.cash+=o.col;let gain=o.px*o.mult*o.n,tax=taxRealize(s,gain,0);s.cash-=tax;mail(s,'Option expired',`Your cash-secured ${label} expired worthless. ${fmt(o.col)} was released and you kept the ${fmt(gain)} premium.`)}
+    }
+  }
+}
+function v24Day(s){mkDay(s);optionsDay(s);v24RE(s)}
+const mk24Api={scale,INSTR_BASE,instruments,instrById,mkInit,mkPrice,instrStats,assetQuote,assetBuy,assetSell,assetCustody,assetsValue,optUnder,optStep,optExpiries,optionQuote,optionChain,optionOpen,optionClose,optionMark,optionsValue,optPledged,bs,OPT_FEE};
+
+/* ---------- v0.24: real estate engine ---------- */
+const RE_CATALOG=[
+  {t:'Studio condo',u:1,v:85000,k:'Residential',beds:0,baths:1,sf:520},{t:'Starter home',u:1,v:145000,k:'Residential',beds:2,baths:1,sf:1100},{t:'Townhouse',u:1,v:190000,k:'Residential',beds:3,baths:2,sf:1500},
+  {t:'Family home',u:1,v:290000,k:'Residential',beds:4,baths:3,sf:2300},{t:'Luxury condo',u:1,v:550000,k:'Residential',beds:2,baths:2,sf:1300},{t:'Suburban home',u:1,v:250000,k:'Residential',beds:3,baths:2,sf:1900},
+  {t:'Lake house',u:1,v:430000,k:'Residential',beds:3,baths:2,sf:1800},{t:'Executive home',u:1,v:680000,k:'Residential',beds:5,baths:4,sf:3500},
+  {t:'Duplex',u:2,v:270000,k:'Multifamily',sf:2000},{t:'Fourplex',u:4,v:490000,k:'Multifamily',sf:3400},{t:'Small apartment building',u:8,v:900000,k:'Multifamily',sf:6400},{t:'Apartment complex',u:16,v:1900000,k:'Multifamily',sf:12800},
+  {t:'Retail strip center',u:6,v:1600000,k:'Retail',lease:1095,nnn:.85,yld:.078,sf:9000},{t:'Office building',u:8,v:2400000,k:'Office',lease:1825,nnn:0,yld:.075,sf:16000},
+  {t:'Industrial warehouse',u:4,v:1900000,k:'Industrial',lease:1825,nnn:.85,yld:.07,sf:24000},{t:'Self-storage facility',u:12,v:1100000,k:'Storage',lease:365,nnn:0,yld:.085,sf:18000},
+  {t:'Mixed-use building',u:6,v:1300000,k:'Mixed',lease:730,nnn:.3,yld:.075,sf:7000},{t:'Land parcel',u:0,v:260000,k:'Land',sf:0}
+];
+const reCat=t=>RE_CATALOG.find(x=>x.t===t);
+function reRegionInit(s){
+  let names=Object.keys(s.regions||{});if(!names.length)return;
+  for(const [i,n] of names.entries()){let r=s.regions[n];if(r.rentCap===undefined)r.rentCap=((s.seed>>>i)&7)<2?.04:0}
+}
+const reCapRate=(s,r)=>clamp((s.market.rate||.04)+.028+((r?.supply||1)-1)*.01-(r?.growth||0)*.2,.045,.11);
+function reListings(s){
+  reRegionInit(s);let regions=Object.keys(s.regions||{}),period=Math.floor(s.day/30),L=RE_CATALOG.length,out=[];
+  for(let i=0;i<40;i++){
+    let n=(Math.imul(s.seed^period^((i+1)*2654435761),1664525)+1013904223)>>>0,t=(i%16===3?RE_CATALOG[L-1]:RE_CATALOG[(i*7+period*3+(n>>>9))%L]),region=regions[(i+Math.floor(n/100))%regions.length],r=s.regions[region];
+    if(t.k==='Land'&&i%16!==3)continue;
+    let cond=n%10<2?'Needs work':n%10>7?'Excellent':'Good',value=Math.round(t.v*r.priceIndex*(.8+(n%401)/1000)*(cond==='Needs work'?.85:cond==='Excellent'?1.12:1)),y=t.yld?t.yld-.012+(n%25)/1000:.055+(n%35)/1000;
+    let rent=t.u?Math.max(300,Math.round(t.v*r.rentIndex*y/12/t.u)):0,hidden=t.k!=='Land'&&((n>>>5)%100)<24?+(.02+((n>>>12)%50)/1000).toFixed(3):0;
+    out.push({listingId:period+'-'+i,name:region+' · '+t.t,type:t.t,kind:t.k,value,rent,region,unitCount:t.u,condition:t.k==='Land'?'Cleared':cond,sqft:t.sf,beds:t.beds,baths:t.baths,age:t.k==='Land'?0:3+((n>>>8)%55),hidden,lease:t.lease||365,nnn:t.nnn||0});
+  }
+  return out.filter(p=>!(s.purchasedListings||[]).includes(p.listingId));
+}
+function reInit(s,p){
+  initProperty(s,p);if(p.re24)return p;p.re24=true;let cat=reCat(p.type)||{k:p.unitCount>1?'Multifamily':'Residential'};
+  p.kind??=cat.k;p.leaseDays??=cat.lease||365;p.nnn??=cat.nnn||0;p.age??=8+((s.seed+String(p.name||'').length*7)%38);p.taxRate??=.010;p.loanType??=(p.loan>0?'fixed30':'none');p.basis??=p.purchasePrice||p.value;p.deprec??=0;p.capexTotal??=0;p.mgmtTotal??=0;p.stm??=[];p.invested??=Math.max(0,p.basis-(p.loan||0));
+  p.capMark??=reCapRate(s,s.regions?.[p.region]);p.snap??=reSnap(p);p.yrSnap??=reSnap(p);p.termEnd??=s.day+10950;p.since??=s.day;return p;
+}
+const reSnap=p=>({rent:p.rentTotal||0,cost:p.costTotal||0,maint:p.maintenanceTotal||0,tax:p.taxTotal||0,ins:p.insuranceTotal||0,prin:p.principalTotal||0,mgmt:p.mgmtTotal||0,capex:p.capexTotal||0,dep:p.deprec||0});
+const DEP_YRS=p=>['Residential','Multifamily'].includes(p.kind)?27.5:39;
+/* financing */
+const RE_LOANS={
+  fixed30:{label:'30-year fixed',n:10950,adj:0,desc:'Lowest payment. The rate never changes.'},
+  fixed15:{label:'15-year fixed',n:5475,adj:-.0045,desc:'Higher payment, lower rate, and the loan is paid off in half the time.'},
+  arm51:{label:'5/1 adjustable',n:10950,adj:-.006,desc:'A lower rate for five years, then it resets each year to the market (up to 2 points a year).'},
+  io:{label:'Interest-only, 10-year balloon',n:3650,adj:.0035,desc:'Interest only, so cash flow is highest. The full balance is due in ten years and must be refinanced or paid. Commercial and apartment properties only.'}
+};
+function rePmt(loan,rate,days){let r=rate/365;return loan>0?(r>0?loan*r/(1-Math.pow(1+r,-days)):loan/days):0}
+function reFinanceQuote(s,l,o={}){
+  let primary=!!o.primary,dp=+o.dp,type=RE_LOANS[o.type]?o.type:'fixed30',c=RE_LOANS[type],price=Math.round(l.value*(1-(o.credit||0))),min=primary?5:(['Residential'].includes(l.kind)?20:25);
+  let commercial=!['Residential'].includes(l.kind)&&!(l.kind==='Multifamily'&&l.unitCount<=4);
+  let down=price*dp/100,loan=price-down,base=s.market.rate+(primary?.018:.027)+(commercial?.004:0),rate=Math.max(.005,base+c.adj),days=type==='io'?3650:c.n,r=rate/365;
+  let payment=type==='io'?loan*r:rePmt(loan,rate,days),closing=price*(commercial?.03:.025),pmi=primary&&dp<20?loan*.005/12:0,insp=o.inspected?0:0;
+  let reg=s.regions[l.region]||{},occ=1-clamp((reg.vacancy||.07)+.03,.04,.3),gross=l.rent*l.unitCount*12,nnnLoad=1-(l.nnn||0);
+  let opex=price*(.010+.004+(l.condition==='Needs work'?.016:.008))*(l.nnn?nnnLoad+.15*(1-nnnLoad):1)+gross*occ*(l.kind==='Office'?.04:.02),noi=gross*occ-opex,debtSvc=payment*365,dscr=debtSvc>0?noi/debtSvc:Infinity;
+  let existing=s.properties.reduce((v,x)=>v+(x.loan>0?x.payment||0:0)*365/12,0)+s.debt*.025+(s.studentDebt||0)*.012,income=credit(s).income/12,expected=primary?0:gross/12*.65,monthly=payment*365/12;
+  let why='';
+  if(!(dp>=min&&dp<=100))why=`Down payment must be between ${min}% and 100%.`;
+  else if(type==='io'&&(primary||l.unitCount<=4||l.kind==='Residential'))why='Interest-only loans are for commercial and larger apartment properties.';
+  else if(primary&&(l.unitCount!==1||s.properties.some(x=>x.primary)))why='You cannot buy this as your home.';
+  else if(s.cash<down+closing+(o.fees||0))why='You need '+fmt(down+closing+(o.fees||0))+' in checking.';
+  else if(loan>=1){
+    let dti=income+expected>0&&existing+monthly+pmi<=(income+expected)*.43,dsOk=!primary&&dp>=25&&dscr>=1.25;
+    if(commercial||type==='io'){if(!dsOk)why=`Lenders want 25% down and a debt-service coverage of at least 1.25. This deal shows ${Number.isFinite(dscr)?dscr.toFixed(2):'n/a'}.`}
+    else if(!(dti||dsOk))why='Your income and existing payments do not support this loan. Put more down or find a cheaper property.';
+  }
+  return {price,down,loan,rate,payment,monthly,closing,pmi,eligible:!why,why,noi,dscr,cap:price>0?noi/price:0,coc:down+closing>0?(noi-debtSvc)/(down+closing):0,type,balloon:type==='io',commercial,gross};
+}
+function reInspect(s,id){
+  let l=reListings(s).find(x=>x.listingId===id);if(!l)return {ok:false,text:'That listing is no longer available.'};
+  s.inspections??={};if(s.inspections[id])return {ok:true,text:'Already inspected.',...s.inspections[id]};
+  let fee=Math.max(scale(s,400),Math.round(l.value*.0035/10)*10);if(s.cash<fee)return {ok:false,text:'An inspection costs '+fmt(fee)+'.'};
+  s.cash-=fee;book(s,'out','Property inspection',fee);let cost=Math.round(l.value*l.hidden/100)*100;s.inspections[id]={day:s.day,found:l.hidden>0,cost,credit:l.hidden>0?+Math.min(.07,l.hidden*.9).toFixed(3):0,fee};
+  return {ok:true,text:l.hidden>0?`The inspector found problems that would cost about ${fmt(cost)} to fix. The seller will credit ${(s.inspections[id].credit*100).toFixed(1)}% off the price.`:'The inspector found no major problems.',...s.inspections[id]};
+}
+function reBuyListing(s,id,o){
+  let l=reListings(s).find(x=>x.listingId===id);if(!l)return {ok:false,text:'That listing is no longer available.'};if(l.kind==='Land')return {ok:false,text:'Land is bought through the Develop tab.'};
+  let ins=(s.inspections||{})[id],q=reFinanceQuote(s,l,{...o,credit:ins?.credit||0});if(!q.eligible)return {ok:false,text:q.why};
+  s.cash-=q.down+q.closing;let surprise=0;
+  if(!ins&&l.hidden>0){surprise=Math.round(l.value*l.hidden/100)*100}
+  let p={...l,value:q.price,purchasePrice:q.price,marketRent:l.rent,primary:!!o.primary,loan:q.loan,rate:q.rate,payment:q.payment,manager:false,loanType:q.loan>0?q.type:'none',basis:q.price+q.closing,invested:q.down+q.closing,inspected:!!ins,termEnd:s.day+(q.type==='fixed15'?5475:q.type==='io'?3650:10950),balloon:q.type==='io'?s.day+3650:0,armReset:q.type==='arm51'?s.day+1825:0,armCap:q.rate+.05};
+  initProperty(s,p);reInit(s,p);p.since=s.day;s.properties.push(p);(s.purchasedListings??=[]).push(l.listingId);if(o.primary)s.lease=null;
+  if(surprise>0){let paid=Math.min(s.cash,surprise);s.cash-=paid;p.missedCosts=(p.missedCosts||0)+surprise-paid;p.capexTotal+=surprise;p.basis+=surprise;mail(s,'Hidden defects found',`Soon after closing on ${p.name} you found problems the seller had not mentioned: about ${fmt(surprise)} of repairs. An inspection beforehand would have shown them and earned a price credit.`)}
+  mail(s,'Property closing statement',`${p.name} · price ${fmt(q.price)} · down ${fmt(q.down)} · closing ${fmt(q.closing)} · ${q.loan>0?RE_LOANS[q.type].label+' loan '+fmt(q.loan)+' at '+(q.rate*100).toFixed(2)+'%':'no loan'}`);
+  return {ok:true,text:`You bought ${p.name}.`,p};
+}
+function reSaleQuote(s,p){
+  reInit(s,p);let price=p.value,costs=price*(p.primary?.06:.055),gain=price-costs-p.basis,ci=s.costIndex||1,tax=0,recap=0,cg=0,excl=0;
+  if(gain>0){if(p.primary&&s.day-(p.since||0)>=730){excl=Math.min(gain,250000*ci);gain-=excl}recap=Math.min(gain,p.deprec||0)*.25;cg=Math.max(0,gain-(p.deprec||0))*.15;tax=recap+cg}
+  let net=price-costs-p.loan-(p.missedCosts||0)-tax;return {price,costs,loan:p.loan,missed:p.missedCosts||0,tax,recap,cg,excl,net,gain:price-costs-p.basis};
+}
+function reSell(s,i){
+  let p=s.properties[i];if(!p)return {ok:false,text:'No such property.'};let q=reSaleQuote(s,p);if(q.net<0&&s.cash<-q.net)return {ok:false,text:'You need '+fmt(-q.net)+' of cash to cover the mortgage shortfall.'};
+  if(q.gain<0&&!p.primary)s.taxLoss=(s.taxLoss||0)-q.gain;s.cash+=q.net;if(q.tax>0){s.taxes+=q.tax;book(s,'out','Taxes',q.tax)}s.properties.splice(i,1);
+  mail(s,'Property sale statement',`${p.name} sold for ${fmt(q.price)}. Selling costs ${fmt(q.costs)}, mortgage ${fmt(q.loan)}${q.missed?', unpaid costs '+fmt(q.missed):''}${q.tax?', tax '+fmt(q.tax)+' (depreciation recapture '+fmt(q.recap)+')':''}. You received ${fmt(q.net)}.`);
+  return {ok:true,text:`Sold for ${fmt(q.price)}. You received ${fmt(q.net)} after costs, the mortgage and tax.`,net:q.net};
+}
+function reRefiQuote(s,p,o={}){
+  reInit(s,p);let type=RE_LOANS[o.type]?o.type:'fixed30',c=RE_LOANS[type],commercial=!['Residential'].includes(p.kind)&&!(p.kind==='Multifamily'&&p.unitCount<=4),maxLtv=p.primary?.8:.75,cashOut=Math.max(0,+o.cashOut||0);
+  let rate=Math.max(.005,s.market.rate+(p.primary?.018:.027)+(commercial?.004:0)+c.adj),newLoan=cashOut>0?Math.min(p.value*maxLtv,p.loan+cashOut):p.loan,out=Math.max(0,newLoan-p.loan),fee=Math.round(newLoan*.015),days=type==='io'?3650:c.n;
+  let payment=type==='io'?newLoan*rate/365:rePmt(newLoan,rate,days),why='';
+  if(p.value<=0||p.loan>p.value*maxLtv&&cashOut>0)why='The loan is already above the maximum '+Math.round(maxLtv*100)+'% of value.';
+  else if(p.refiDay&&s.day-p.refiDay<180)why='You refinanced recently. Wait until '+dateStr(p.refiDay+180)+'.';
+  else if(type==='io'&&(p.primary||!commercial&&p.unitCount<5))why='Interest-only loans are for commercial and larger apartment properties.';
+  else if(newLoan<p.loan-1e-6)why='';
+  let net=out-fee,short=Math.max(0,fee-out);if(!why&&short>s.cash+1e-6)why='You need '+fmt(short)+' for the refinance fee.';
+  if(!why&&!p.primary&&type==='io'&&p.value>0){let r=s.regions[p.region]||{},occ=1-clamp((r.vacancy||.07)+.03,.04,.3),noi=p.rent*p.unitCount*12*occ*.62;if(noi/Math.max(1,payment*365)<1.2)why='The property does not earn enough to cover the interest-only payment.'}
+  return {rate,newLoan,cashOut:out,fee,net,payment,monthly:payment*365/12,old:p.payment*365/12,type,eligible:!why,why,saving:(p.payment-payment)*365/12};
+}
+function reRefi(s,i,o){
+  let p=s.properties[i];if(!p)return {ok:false,text:'No such property.'};let q=reRefiQuote(s,p,o);if(!q.eligible)return {ok:false,text:q.why};
+  let fee=q.fee;s.cash+=q.cashOut-fee;if(fee>0)book(s,'out','Refinance fees',fee);p.loan=q.newLoan;p.rate=q.rate;p.payment=q.payment;p.loanType=q.type;p.refiDay=s.day;p.basis+=fee;
+  p.termEnd=s.day+(q.type==='io'?3650:RE_LOANS[q.type].n);p.balloon=q.type==='io'?s.day+3650:0;p.armReset=q.type==='arm51'?s.day+1825:0;p.armCap=q.rate+.05;
+  return {ok:true,text:`Refinanced into a ${RE_LOANS[q.type].label.toLowerCase()} loan of ${fmt(q.newLoan)} at ${(q.rate*100).toFixed(2)}%.${q.cashOut>0?' You took out '+fmt(q.cashOut)+' in cash.':''} Fees ${fmt(fee)}.`};
+}
+const RE_RENO={
+  refresh:{label:'Cosmetic refresh',pct:.025,days:45,value:.045,rent:.06,desc:'Paint, floors, fixtures. Tenants can stay.'},
+  gut:{label:'Major renovation',pct:.085,days:120,value:.14,rent:.16,desc:'Kitchens, baths, systems. Units are emptied while work is done.'}
+};
+function reRenoQuote(s,p,key){
+  reInit(s,p);let r=RE_RENO[key];if(!r||p.kind==='Land')return null;let cost=Math.round(p.value*r.pct/100)*100,why='';
+  if(p.reno)why='A project is already under way.';else if(s.cash<cost)why='You need '+fmt(cost)+'.';else if(p.condition==='Excellent'&&key==='refresh')why='Already in excellent condition.';
+  return {cost,days:r.days,value:Math.round(p.value*r.value),rent:r.rent,eligible:!why,why,...r};
+}
+function reRenoStart(s,i,key){
+  let p=s.properties[i],q=p&&reRenoQuote(s,p,key);if(!q)return {ok:false,text:'Not available.'};if(!q.eligible)return {ok:false,text:q.why};
+  s.cash-=q.cost;book(s,'out','Property renovation',q.cost);p.capexTotal+=q.cost;p.basis+=q.cost;p.reno={key,start:s.day,end:s.day+q.days,cost:q.cost,over:mkRand(s)<.25?.12+mkRand(s)*.3:0};
+  if(key==='gut'&&!p.primary){for(const u of p.units){if(u.tenant){let c=u.rent;s.cash-=c;p.capexTotal+=c;u.tenant=null;u.arrears=0}u.listed=false}}
+  return {ok:true,text:`${q.label} started on ${p.name}. Cost ${fmt(q.cost)}, finished in about ${q.days} days.`};
+}
+function reRenoDay(s){
+  for(const p of s.properties){if(!p.reno||s.day<p.reno.end)continue;let r=RE_RENO[p.reno.key],extra=Math.round(p.reno.cost*p.reno.over);
+    if(extra>0){let paid=Math.min(s.cash,extra);s.cash-=paid;p.missedCosts=(p.missedCosts||0)+extra-paid;p.capexTotal+=extra;p.basis+=extra}
+    let lift=r.value*(.8+mkRand(s)*.5);p.value=Math.round(p.value*(1+lift));p.marketRent=Math.round((p.marketRent||p.rent)*(1+r.rent));p.rent=Math.max(p.rent,Math.round(p.marketRent*.97));p.condition='Excellent';
+    if(!p.primary)for(const u of p.units)if(!u.tenant)u.listed=true;
+    mail(s,'Renovation finished',`${r.label} on ${p.name} is complete${extra?`, but ran ${fmt(extra)} over budget`:''}. Estimated value is now ${fmt(p.value)} and the asking rent is ${fmt(p.rent)} a unit.`);p.reno=null}
+}
+/* development */
+const RE_DEV={
+  townhomes:{label:'Townhome row',units:6,kind:'Multifamily',type:'Townhome row',cost:215000,months:10,rent:2300,cap:.063,lease:365,nnn:0},
+  apartments:{label:'Apartment building',units:24,kind:'Multifamily',type:'Apartment building',cost:190000,months:16,rent:1950,cap:.058,lease:365,nnn:0},
+  retail:{label:'Retail center',units:8,kind:'Retail',type:'Retail center',cost:245000,months:12,rent:3700,cap:.07,lease:1095,nnn:.85},
+  warehouse:{label:'Warehouse',units:6,kind:'Industrial',type:'Warehouse',cost:265000,months:11,rent:3300,cap:.062,lease:1825,nnn:.85},
+  storage:{label:'Self-storage',units:16,kind:'Storage',type:'Self-storage facility',cost:96000,months:8,rent:1150,cap:.065,lease:365,nnn:0}
+};
+function reDevQuote(s,l,key,fin){
+  let d=RE_DEV[key],r=s.regions[l.region]||{priceIndex:1,rentIndex:1},ci=s.costIndex||1,hard=Math.round(d.units*d.cost*ci*(.7+.3*r.priceIndex)/1000)*1000,rent=Math.round(d.rent*ci*r.rentIndex),cap=reCapRate(s,r)+(d.kind==='Retail'?.004:0);
+  let noi=d.units*rent*12*.62,valueDone=Math.round(noi/Math.max(.045,cap)/1000)*1000,loanPct=fin?.65:0,upfront=l.value+Math.round(hard*(1-loanPct)/d.months*3),why='';
+  if(s.cash<l.value+Math.round(hard*(1-loanPct)/d.months*2))why='You need '+fmt(l.value+Math.round(hard*(1-loanPct)/d.months*2))+' for the land and the first draws.';
+  return {d,hard,rent,cap,noi,valueDone,total:l.value+hard,profit:valueDone-l.value-hard,loanPct,eligible:!why,why};
+}
+function reDevStart(s,id,key,fin){
+  let l=reListings(s).find(x=>x.listingId===id);if(!l||l.kind!=='Land')return {ok:false,text:'That parcel is not available.'};if(!RE_DEV[key])return {ok:false,text:'Choose a project.'};
+  if((s.devs||[]).length>=4)return {ok:false,text:'You can run four projects at once.'};
+  let q=reDevQuote(s,l,key,fin);if(!q.eligible)return {ok:false,text:q.why};
+  s.cash-=l.value;book(s,'out','Land purchase',l.value);(s.purchasedListings??=[]).push(l.listingId);
+  let ent=90+Math.floor(mkRand(s)*60),over=mkRand(s)<.45?.08+mkRand(s)*.3:mkRand(s)*.06,p=Math.max(.6,Math.min(.95,.72+(s.reputation||0)/250+((s.regions[l.region]?.supply||1)<1?.05:-.05)));
+  (s.devs??=[]).push({id:s.nextId++,name:l.region+' · '+q.d.label,region:l.region,key,land:l.value,budget:q.hard,over,spent:0,drawn:0,loan:0,fin:!!fin,state:'Entitlement',start:s.day,entEnd:s.day+ent,entP:p,end:0,rent:q.rent,cap:q.cap,stalled:0});
+  return {ok:true,text:`You bought the land for ${fmt(l.value)}. Planning approval takes about ${Math.round(ent/30)} months and is not guaranteed.`};
+}
+function devValue(s){return (s.devs||[]).reduce((v,d)=>v+(d.state==='Denied'?d.land*.85:d.land+d.spent)-d.loan,0)}
+function reDevMonth(s){
+  for(const d of (s.devs||[]).slice()){
+    let spec=RE_DEV[d.key];
+    if(d.state==='Entitlement'&&s.day>=d.entEnd){
+      if(mkRand(s)<d.entP){d.state='Building';d.end=s.day+spec.months*30;d.months=spec.months;mail(s,'Planning approved',`${d.name} was approved. Construction starts now and takes about ${spec.months} months.`)}
+      else{d.state='Denied';mail(s,'Planning denied',`The council turned down ${d.name}. You can sell the land at a loss from the Develop tab.`)}
+      continue}
+    if(d.state==='Building'){
+      if(d.loan>0){let int=d.loan*(s.market.rate+.045)/12,pd=Math.min(s.cash,int);s.cash-=pd;d.spent+=0;if(pd<int)d.loan+=int-pd}
+      let draw=Math.round(d.budget*(1+d.over)/d.months),own=d.fin?draw*.35:draw;
+      if(s.cash<own){d.stalled++;if(d.stalled===1)mail(s,'Construction stalled',`${d.name} needs ${fmt(own)} for this month's contractor draw and you do not have it. Work stops until you pay. Delays cost money.`);d.end+=30;continue}
+      s.cash-=own;d.spent+=draw;d.loan+=d.fin?draw*.65:0;d.drawn++;
+      if(s.day>=d.end||d.drawn>=d.months){
+        let cost=d.land+d.spent,noi=spec.units*d.rent*12*.62,value=Math.round(clamp(noi/Math.max(.045,d.cap),cost*.8,cost*1.7)),r=s.regions[d.region]||{priceIndex:1,rentIndex:1};
+        let loan=Math.round(d.loan),rate=s.market.rate+.03,p={listingId:'dev-'+d.id,name:d.name,type:spec.type,kind:spec.kind,value,rent:d.rent,marketRent:d.rent,region:d.region,unitCount:spec.units,condition:'Excellent',age:0,lease:spec.lease,nnn:spec.nnn,leaseDays:spec.lease,primary:false,loan,rate,payment:rePmt(loan,rate,10950),manager:false,purchasePrice:Math.round(cost),basis:Math.round(cost),invested:Math.round(cost-loan),loanType:loan>0?'fixed30':'none',since:s.day,inspected:true};
+        initProperty(s,p);reInit(s,p);for(const u of p.units)u.listed=true;s.properties.push(p);s.devs=s.devs.filter(x=>x!==d);
+        mail(s,'Development complete',`${d.name} is finished. It cost ${fmt(cost)} and is valued at ${fmt(value)} (${value>=cost?'a profit of '+fmt(value-cost):'a loss of '+fmt(cost-value)}). Units are being marketed. ${spec.units} to lease.`)}
+    }
+  }
+}
+function reDevSellLand(s,id){
+  let d=(s.devs||[]).find(x=>x.id===id);if(!d||d.state!=='Denied')return {ok:false,text:'Only land that was denied approval can be sold.'};
+  let v=Math.round(d.land*.85);s.cash+=v;s.devs=s.devs.filter(x=>x!==d);return {ok:true,text:`Sold the land for ${fmt(v)}.`};
+}
+function reDevCancel(s,id){
+  let d=(s.devs||[]).find(x=>x.id===id);if(!d)return {ok:false,text:'Not found.'};if(d.state==='Building'&&d.drawn>0)return {ok:false,text:'Construction has started. You must finish it.'};
+  let v=Math.round(d.land*.85);s.cash+=v;s.devs=s.devs.filter(x=>x!==d);return {ok:true,text:`Abandoned the project and sold the land for ${fmt(v)}.`};
+}
+/* monthly operations, statements and tax */
+function reMonth(s){
+  reRegionInit(s);let rows=[],tot={rent:0,reimb:0,mgmt:0,tax:0,ins:0,maint:0,int:0,prin:0,capex:0,net:0};
+  for(const p of s.properties.slice()){
+    reInit(s,p);let sn=p.snap,cur=reSnap(p),d={};for(const k of Object.keys(cur))d[k]=cur[k]-sn[k];
+    let reimb=p.nnn&&!p.primary?p.nnn*(d.tax+d.ins+d.maint):0;if(reimb>0){s.cash+=reimb;p.rentTotal+=reimb;book(s,'in','Rent',reimb)}
+    let int=Math.max(0,d.cost-d.maint-d.tax-d.ins-d.prin),net=d.rent+reimb-d.cost-d.capex;
+    if(!p.primary){let dep=p.basis*.8/DEP_YRS(p)/12;p.deprec+=dep}
+    let occ=p.primary?1:p.units.filter(u=>u.tenant).length/Math.max(1,p.unitCount);
+    p.stm.push({day:s.day,rent:d.rent,reimb,mgmt:d.mgmt,tax:d.tax,ins:d.ins,maint:d.maint,int,prin:d.prin,capex:d.capex,net,occ,value:p.value,loan:p.loan});p.stm=p.stm.slice(-36);p.snap=reSnap(p);
+    if(!p.primary){tot.rent+=d.rent;tot.reimb+=reimb;tot.mgmt+=d.mgmt;tot.tax+=d.tax;tot.ins+=d.ins;tot.maint+=d.maint;tot.int+=int;tot.prin+=d.prin;tot.capex+=d.capex;tot.net+=net}
+    // adjustable rate reset
+    if(p.loanType==='arm51'&&p.armReset&&s.day>=p.armReset&&p.loan>0){let target=s.market.rate+(p.primary?.018:.027)-.006,nr=clamp(target,p.rate-.02,Math.min(p.armCap||1,p.rate+.02));if(Math.abs(nr-p.rate)>1e-6){p.rate=nr;p.payment=rePmt(p.loan,nr,Math.max(365,p.termEnd-s.day));mail(s,'Adjustable rate reset',`The rate on ${p.name} reset to ${(nr*100).toFixed(2)}%. The monthly payment is now ${fmt(p.payment*365/12)}.`)}p.armReset=s.day+365}
+    // balloon due
+    if(p.balloon&&p.loan>0){
+      if(s.day>=p.balloon-120&&!p.balloonWarn){p.balloonWarn=true;mail(s,'Balloon payment approaching',`The interest-only loan on ${p.name} comes due on ${dateStr(p.balloon)}. Refinance it from the Real Estate tab or have ${fmt(p.loan)} ready.`)}
+      if(s.day>=p.balloon){let i=s.properties.indexOf(p),q=reRefiQuote(s,p,{type:'fixed30'});p.refiDay=-999;q=reRefiQuote(s,p,{type:'fixed30'});
+        if(q.eligible&&q.newLoan>=p.loan-1){let r=reRefi(s,i,{type:'fixed30'});mail(s,'Balloon refinanced',`${p.name}: ${r.text}`)}
+        else if(s.cash>=p.loan){let owed=p.loan;s.cash-=owed;p.loan=0;p.balloon=0;p.loanType='none';p.payment=0;mail(s,'Balloon paid',`You paid off the ${fmt(owed)} balloon on ${p.name} in cash.`)}
+        else{let sq=reSaleQuote(s,p);let price=p.value*.9;p.value=price;let r=reSell(s,i);mail(s,'Forced sale',`The lender called the balloon on ${p.name} and you could not refinance or repay it. It was sold at auction for 90% of value. ${r.text||''}`)}}
+    }
+    // reassessment, capex events, cap-rate repricing
+    if(mkRand(s)<.004&&!p.primary){let up=.001+mkRand(s)*.0015;p.taxRate+=up;mail(s,'Property tax reassessed',`${p.name} was reassessed. The tax rate rose to ${(p.taxRate*100).toFixed(2)}% of value.`)}
+    if(mkRand(s)<.004+p.age*.00015+(p.condition==='Needs work'?.006:0)){let cost=Math.round(p.value*(.005+mkRand(s)*.02)/100)*100,paid=Math.min(s.cash,cost);s.cash-=paid;p.missedCosts=(p.missedCosts||0)+cost-paid;p.capexTotal+=cost;p.basis+=cost;mail(s,'Major repair',`${p.name} needed a ${['roof','boiler','HVAC system','parking lot','foundation repair'][Math.floor(mkRand(s)*5)]}: ${fmt(cost)}.`)}
+    if(!['Residential'].includes(p.kind)&&!(p.kind==='Multifamily'&&p.unitCount<=4)&&p.value>0){let cap=reCapRate(s,s.regions[p.region]);if(p.capMark){p.value=Math.round(p.value*clamp(1-(cap-p.capMark)/p.capMark*.5,.9,1.1))}p.capMark=cap}
+    p.age+=1/12;
+  }
+  if(tot.rent+tot.reimb>0)mail(s,'Property statement',`Rent ${fmt(tot.rent)}${tot.reimb?' and tenant reimbursements '+fmt(tot.reimb):''}. Management ${fmt(tot.mgmt)}, property tax ${fmt(tot.tax)}, insurance ${fmt(tot.ins)}, repairs ${fmt(tot.maint)}, mortgage interest and other ${fmt(tot.int)}, principal ${fmt(tot.prin)}${tot.capex?', improvements '+fmt(tot.capex):''}. Net cash flow ${tot.net>=0?'+':'−'}${fmt(Math.abs(tot.net))}. See the Statements tab.`);
+  reRenoDay(s);reDevMonth(s);
+}
+function reTaxYear(s){
+  let props=s.properties.filter(p=>!p.primary);if(!props.length)return;let taxable=0,rows=[];
+  for(const p of props){reInit(s,p);let c=reSnap(p),y=p.yrSnap,rev=(c.rent-y.rent),exp=(c.cost-y.cost)-(c.prin-y.prin),dep=c.dep-y.dep,net=rev-exp-dep;p.yrSnap=c;taxable+=net;rows.push([p.name,net])}
+  let carry=s.reLoss||0,t2=taxable-carry,rate=clamp(.22+.03*wealthTier(s),.22,.35),tax=0;
+  if(t2>0){tax=t2*rate;s.reLoss=0}else s.reLoss=-t2;
+  if(tax>0){let paid=Math.min(s.cash,tax);s.cash-=paid;if(tax>paid)s.debt+=tax-paid;s.taxes+=tax;book(s,'out','Taxes',tax)}
+  mail(s,'Rental income tax',`Taxable rental income for the year: ${fmt(taxable)} after depreciation${carry?' and '+fmt(carry)+' of losses carried forward':''}. ${tax>0?`Tax at ${Math.round(rate*100)}%: ${fmt(tax)}.`:t2<0?`A loss of ${fmt(-t2)} carries forward against future rental profit.`:'No tax due.'}`);
+}
+function rePortfolio(s){
+  let P=s.properties.filter(p=>!p.primary),val=0,debt=0,noi=0,svc=0,gross=0,inv=0,units=0,occU=0,cash=0,n12=0;
+  for(const p of P){reInit(s,p);val+=p.value;debt+=p.loan;units+=p.unitCount;occU+=p.units.filter(u=>u.tenant).length;inv+=p.invested||0;let st=p.stm.slice(-12);n12=Math.max(n12,st.length);
+    for(const m of st){noi+=m.rent+m.reimb-m.mgmt-m.tax-m.ins-m.maint;svc+=m.int+m.prin;cash+=m.net}}
+  let est=false;if(n12<3){est=true;noi=0;svc=0;for(const p of P){let occ=p.units.filter(u=>u.tenant).length;let g=occ*p.rent*12;noi+=g*(p.manager?.9:1)-p.value*(p.taxRate+.004+.008)*(1-p.nnn*.85);svc+=(p.loan>0?p.payment*365:0)}}
+  else{let k=12/Math.max(1,n12);noi*=k;svc*=k;cash*=k}
+  return {count:P.length,value:val,debt,equity:val-debt,ltv:val>0?debt/val:0,noi,svc,dscr:svc>0?noi/svc:null,cap:val>0?noi/val:0,coc:inv>0?(noi-svc)/inv:null,cashFlow:est?noi-svc:cash,units,occ:units?occU/units:0,est,invested:inv,devs:(s.devs||[]).length};
+}
+function v24RE(s){
+  if(s.day%30===0)reMonth(s);
+  let d=calDate(s.day);if(d.getUTCMonth()===11&&d.getUTCDate()===31)reTaxYear(s);
+}
+const re24Api={RE_CATALOG,RE_LOANS,RE_RENO,RE_DEV,reListings,reInit,reFinanceQuote,reInspect,reBuyListing,reSaleQuote,reSell,reRefiQuote,reRefi,reRenoQuote,reRenoStart,reDevQuote,reDevStart,reDevSellLand,reDevCancel,devValue,rePortfolio,reCapRate,rePmt,reTaxYear,reMonth};
+
 const tierMoney=[[1e3,'Four figures'],[1e4,'Five figures'],[1e5,'Six figures'],[1e6,'Millionaire'],[1e7,'Decamillionaire'],[1e8,'Centimillionaire'],[1e9,'Billionaire'],[1e10,'Ten billion'],[1e11,'Hundred billion']];
 const milestones=[
   {id:'job',name:'Clocked in',desc:'Land your first job',group:'Career',test:s=>!!s.job||s.daysWorked>0},
@@ -1997,8 +2485,8 @@ function checkMilestones(s,w=worth(s)){
 }
 function netBreakdown(s){
   let lifestyle=(s.lifestyleAssets||[]).reduce((v,x)=>v+x.cost*.5,0),stocks=holdingsValue(s,s.holdings),property=(s.properties||[]).reduce((v,p)=>v+p.value-p.loan-(p.missedCosts||0),0),business=s.businesses.reduce((v,b)=>v+(b.publicId?0:businessValue(b)*(b.owner??1)),0),priv=s.privateHoldings.reduce((v,b)=>v+b.value*b.equity,0),fund=s.fund?s.fund.ownerShare*fundValue(s)+(s.fund.firm?.cash||0):0;
-  return [['Cash',s.cash+(s.payroll||0)*.8235],['Savings',s.savings],['Stocks',stocks],['Index fund',indexValue(s)],['Business',business],['Private',priv],['Fund',fund],['Property',property],['Assets',lifestyle],['Debt',-(s.debt+(s.studentDebt||0))]];
+  return [['Cash',s.cash+(s.payroll||0)*.8235],['Savings',s.savings],['Stocks',stocks],['Index fund',indexValue(s)],['Funds, bonds & crypto',assetsValue(s)],['Options',optionsValue(s)],['Business',business],['Private',priv],['Fund',fund],['Property',property+devValue(s)],['Assets',lifestyle],['Debt',-(s.debt+(s.studentDebt||0))]];
 }
 function rankings(s){return [...s.people.filter(p=>!p.deceased).map(p=>({...p,wealth:npcWorth(s,p)})),{id:'you',name:s.name,age:(s.startAge||18)+Math.floor(s.day/365),wealth:worth(s),reputation:s.reputation}].sort((a,b)=>b.wealth-a.wealth)}
-return {...peopleApi,...fundApi,...fund21Api,...fund23Api,...stratApi,placeOrder,...contactsApi,book,ledgerTotal,passiveCoverage,monthKey,promoteTitle,creditScore,creditBand,creditSpread,minimumPayment,studentPayment,indexPrice,indexValue,investIndex,sellIndex,runAutomation,askRaise,raiseChance,scenarios,applyScenario,resolveEvent,milestones,netBreakdown,educationRank,educationLevels,checkMilestones,staffPlan,staffPayroll,commitStaffPlan,advance,connectPerson,npcWorth,ventureRisk,ventureFollow,ventureSell,industryMetrics,dealAccess,refreshDeals,lifestylePrices,lifestyleCost,tradeQuote,initProperty,placeTenant,makeVenture,businessModel,analyst,operatingForecast,placeOrder,setupBusiness,capacity,businessDiagnostics,expandBusiness,investCapacity,credit,population,active,expenses,mail,pay,rank,start,rand,tick,trade,worth,holdingsValue,businessValue,fundValue,jobBoard,rankings,log,news,clamp};})();
+return {...peopleApi,...fundApi,...fund21Api,...fund23Api,...fund24Api,...mk24Api,...re24Api,...stratApi,placeOrder,...contactsApi,book,ledgerTotal,passiveCoverage,monthKey,promoteTitle,creditScore,creditBand,creditSpread,minimumPayment,studentPayment,indexPrice,indexValue,investIndex,sellIndex,runAutomation,askRaise,raiseChance,scenarios,applyScenario,resolveEvent,milestones,netBreakdown,educationRank,educationLevels,checkMilestones,staffPlan,staffPayroll,commitStaffPlan,advance,connectPerson,npcWorth,ventureRisk,ventureFollow,ventureSell,industryMetrics,dealAccess,refreshDeals,lifestylePrices,lifestyleCost,tradeQuote,initProperty,placeTenant,makeVenture,businessModel,analyst,operatingForecast,placeOrder,setupBusiness,capacity,businessDiagnostics,expandBusiness,investCapacity,credit,population,active,expenses,mail,pay,rank,start,rand,tick,trade,worth,holdingsValue,businessValue,fundValue,jobBoard,rankings,log,news,clamp};})();
 if(typeof module!=='undefined')module.exports=Engine;
