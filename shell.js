@@ -372,7 +372,7 @@ function cashFlowView(){
 function showReview(year){
   let r=(s.yearReviews||[]).find(x=>x.year===year);if(!r)return;
   let inc=Object.values(r.income).reduce((a,b)=>a+b,0),sp=Object.values(r.spending).reduce((a,b)=>a+b,0),d=r.endWorth-r.startWorth,top=o=>Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,4);
-  openModal(`<small style="letter-spacing:1px">YEAR IN REVIEW</small><h1 style="font-size:30px;margin:2px 0 6px">${r.year}</h1><p class="muted" style="margin-top:0">Age ${r.age-1} → ${r.age} · ${esc(r.job)} · credit score ${r.score}${r.partial?' · partial year (tracking began mid-year)':''}</p>${metricGrid([['Net worth',compact(r.endWorth),`<span class="${cls(d)}">${signed(d,compact)}</span>`],['Earned',compact(inc)],['Spent',compact(sp)],['Saved',inc>0?pct((inc-sp)/inc):'—']])}<div class="dash" style="gap:16px"><div><h3 style="margin-top:0">Where it came from</h3>${top(r.income).map(([k,v])=>row(k,money(v))).join('')||'<small class="muted">No income</small>'}</div><div><h3 style="margin-top:0">Where it went</h3>${top(r.spending).map(([k,v])=>row(k,money(v))).join('')||'<small class="muted">No spending</small>'}</div></div>${r.milestones.length?`<h3>Milestones</h3><p>${r.milestones.map(m=>'🏆 '+esc(m)).join('<br>')}</p>`:''}<p class="muted" style="font-size:12.5px">${r.events} life event${r.events===1?'':'s'} this year. Past reviews are on your Profile.</p><div class="actions" style="justify-content:flex-end">${btn('Continue','closeModal()',false,true)}</div>`);
+  openModal(`<small style="letter-spacing:1px">YEAR IN REVIEW</small><h1 style="font-size:30px;margin:2px 0 6px">${r.year}</h1><p class="muted" style="margin-top:0">Age ${r.age-1} → ${r.age} · ${esc(r.job)} · credit score ${r.score}${r.partial?' · partial year (tracking began mid-year)':''}</p>${metricGrid([['Net worth',compact(r.endWorth),`<span class="${cls(d)}">${signed(d,compact)}</span>`],['Earned',compact(inc)],['Spent',compact(sp)],['Saved',inc>0?((inc-sp)/inc<-1?'Spent more than earned':pct((inc-sp)/inc)):'—']])}<div class="dash" style="gap:16px"><div><h3 style="margin-top:0">Where it came from</h3>${top(r.income).map(([k,v])=>row(k,money(v))).join('')||'<small class="muted">No income</small>'}</div><div><h3 style="margin-top:0">Where it went</h3>${top(r.spending).map(([k,v])=>row(k,money(v))).join('')||'<small class="muted">No spending</small>'}</div></div>${r.milestones.length?`<h3>Milestones</h3><p>${r.milestones.map(m=>'🏆 '+esc(m)).join('<br>')}</p>`:''}<p class="muted" style="font-size:12.5px">${r.events} life event${r.events===1?'':'s'} this year. Past reviews are on your Profile.</p><div class="actions" style="justify-content:flex-end">${btn('Continue','closeModal()',false,true)}</div>`);
 }
 function reviewList(){let r=(s.yearReviews||[]).slice().reverse();if(!r.length)return '';return `<h2>Years in review</h2>`+table(['Year','Age','Net worth','Change',''],r.map(x=>[x.year,x.age,money(x.endWorth),`<span class="${cls(x.endWorth-x.startWorth)}">${signed(x.endWorth-x.startWorth)}</span>`,btn('Open',`showReview(${x.year})`)]))+'<hr>'}
 
@@ -883,21 +883,6 @@ function fundHireNow(role){
 }
 function fundFireNow(id){let x=(s.fund.staff||[]).find(p=>p.id===id);if(!x)return;ask('Let '+x.name+' go?','Severance is one month of salary, paid by the firm.',()=>{let r=E.fundFire(s,id);fundNote=r.text;render()},'Let go')}
 function fundAssignNow(id,slot,sector){let r=E.fundAssign(s,id,sector,slot);if(!r.ok)toast('Not possible',r.text,'warn');else fundNote=r.text;render()}
-function fundTeamHtml(f){
-  let staff=f.staff||[],cap=E.staffCap(f),cost=E.staffCostYear(f),secs=[...new Set(s.companies.map(c=>c.sector))],covered=E.coveredSectors(s,f),cut=E.fundTraderCut(s);
-  let sales=E.staffSkill(s,f,'sales'),head=E.staffSkill(s,f,'head');
-  let out=`<h2 style="margin-top:22px">Team <small class="muted">${staff.length} of ${cap} desks · payroll ${money(cost)} a year</small></h2>`;
-  out+=metricGrid([['Sectors covered',covered.length+' of '+secs.length],['Trading cost savings',cut?Math.round(cut*100)+'%':'None'],['New leads a month',(sales*.7+head*1.1).toFixed(1)],['Compliance',E.complianceNeeded(s,f)?(E.hasCompliance(s,f)?'In place':'Required now'):'Needed past $25M']]);
-  if(staff.length){
-    out+=table(['Name','Role','Skill','Salary','Coverage','Status',''],staff.map(x=>{
-      let r=E.STAFF_ROLES[x.role],ramp=x.hired+30>s.day,cov=x.sectors?x.sectors.map((k,i)=>`<select onchange="fundAssignNow(${x.id},${i},this.value)">${secs.map(v=>`<option ${v===k?'selected':''}>${esc(v)}</option>`).join('')}</select>`).join(' '):'—';
-      return [esc(x.name),esc(r.label),skillWord(x.skill)+' '+x.skill.toFixed(1),money(x.salary),cov,ramp?`<span class="pill amber">Settling in · ${x.hired+30-s.day}d</span>`:'<span class="pill">Active</span>',btn('Let go',`fundFireNow(${x.id})`)];
-    }));
-  }else out+='<p class="muted">You run everything yourself. Hire analysts to widen research, sales staff to find investors, and traders to cut costs.</p>';
-  out+=`<h3>Hire</h3><div class="hgrid">${Object.entries(E.STAFF_ROLES).map(([role,r])=>{let i=E.hireInfo(s,role);return `<div class="card"><b>${esc(r.label)}</b><div class="muted" style="font-size:12.5px;margin:4px 0">${esc(r.desc)}</div><div class="row" style="font-size:12.5px"><span>Salary</span><b>${money(i.salary)} / year</b></div><div class="row" style="font-size:12.5px"><span>Recruiter</span><b>${money(i.fee)}</b></div>${r.cover?`<label style="font-size:12.5px">Covers<select id="hs-${role}">${secs.map(k=>`<option ${covered.includes(k)?'':'selected'}>${esc(k)}</option>`).join('')}</select></label>`:''}<div class="actions" style="margin-top:8px">${btn('Hire',`fundHireNow('${role}')`,!i.ok,true)}</div>${i.ok?'':`<small class="muted">${esc(i.why)}</small>`}</div>`}).join('')}</div>`;
-  out+=`<h3>Research coverage</h3>`+table(['Sector','Covered by','House view'],secs.map(k=>{let names=staff.filter(x=>x.sectors?.includes(k)).map(x=>x.name),sk=E.coverSkill(s,f,k);return [esc(k),names.length?esc(names.join(', ')):'<span class="muted">Nobody</span>',sk>0?(sk>=2.2?'High conviction':sk>=1?'Medium conviction':'Low conviction'):'Not available']}));
-  return out;
-}
 
 /* ---------- v0.17: introductions with follow-through ---------- */
 function introduce(id){
@@ -916,31 +901,6 @@ const fundTabs=()=>{let pc=E.pipelineCount(s),red=(s.fund?.redemptions||[]).leng
 const feePct=v=>(v*100).toFixed(2).replace(/\.?0+$/,'')+'%';
 const monthsLabel=n=>n<1?'Not yet':n<12?n+' month'+(n>1?'s':''):(n/12).toFixed(1)+' years';
 
-function fundLaunchView(){
-  let fee=E.fundSetupFee(s),ok=(s.reputation||0)>=3;
-  let h=(s.job?`<div class="notice loss" style="margin-bottom:12px">Running a fund is a full-time role. Resign from ${esc(s.job.name)} on the Career tab before you launch.</div>`:'')+`<h1>Run a fund</h1><p class="muted" style="max-width:720px">A fund pools money from you and from outside investors and invests it in the market. You earn a <b>management fee</b> on outside money every year, plus an optional <b>performance fee</b> on gains above the fund’s previous high. Investors can leave if you disappoint them, so the business is built on track record and trust.</p>`;
-  h+=`<div class="dash"><div class="card"><h2>How the business works</h2>
-    ${row('Your seed capital','Your own money, invested alongside investors')}${row('The firm','A separate company that earns the fees and pays the costs')}${row('Fees','Charged by cancelling investor units, so NAV is never distorted')}${row('Growing','Market to friends, your network and, over time, institutions')}${row('Risk','Poor results lead to redemptions and a shrinking firm')}</div>
-    <div class="card"><h2>Launch ${ok?'':'<span class="pill amber">Needs 3 reputation</span>'}</h2>
-    <label>Fund name<input id="fnName" value="${esc(s.name.split(' ')[0])} Capital" maxlength="40"></label>
-    <label>Style<select id="fnStyle">${Object.entries(E.FUND_STYLES).map(([k,v])=>`<option value="${esc(k)}">${esc(k)}: ${esc(v)}</option>`).join('')}</select></label>
-    <label>Seed capital from you ($)<input id="fnSeed" type="number" min="5000" step="1000" value="25000"></label>
-    <label>Working capital for the firm ($)<input id="fnWork" type="number" min="0" step="1000" value="10000"></label>
-    <div class="actions"><label>Management fee %<input id="fnMgmt" type="number" min="0" max="3" step="0.1" value="1.5"></label><label>Performance fee %<input id="fnPerf" type="number" min="0" max="30" step="1" value="0"></label></div>
-    <div id="fnTotal" class="muted" style="margin:8px 0"></div>
-    <div class="actions">${btn('Launch fund','submitFund()',!ok,true)}</div>
-    <p class="muted" style="font-size:12px">Working capital pays the firm’s running costs (about ${money(E.FUND_TIERS[0].cost)} a year at first) and marketing until fees cover them. Setup fee ${money(fee)}.</p></div></div>`;
-  return h;
-}
-function fundLaunchTotal(){
-  let el=$('fnTotal');if(!el)return;let seed=+$('fnSeed').value||0,work=+$('fnWork').value||0,fee=E.fundSetupFee(s),tot=seed+work+fee;
-  el.innerHTML=`Cash needed now: <b>${money(tot)}</b> (${money(seed)} seed + ${money(work)} working capital + ${money(fee)} setup). You have ${money(s.cash)}.`+(tot>s.cash?' <span class="loss">Not enough in checking.</span>':'');
-}
-function submitFund(){
-  let r=E.launchFund(s,{name:$('fnName').value,style:$('fnStyle').value,seed:+$('fnSeed').value,working:+$('fnWork').value,mgmt:(+$('fnMgmt').value)/100,perf:(+$('fnPerf').value)/100});
-  if(!r.ok)return toast('Cannot launch',r.text,'warn');
-  fundTab='Overview';fundNote='Your fund is live. Seed capital is in and the firm is open. Head to Fundraising to bring in investors.';E.tick(s);render();
-}
 function launchFund(){go('Funds')}
 
 function fundWarnings(f){
@@ -955,7 +915,7 @@ function fundWarnings(f){
   if(h.top>.3)w.push(['amber',`${h.topName} is ${pct(h.top)} of the fund`,'Investors dislike concentration. Their mood slips while it stays this high.']);
   if(h.cashPct>.45&&E.fundAum(s)>0)w.push(['amber',`${pct(h.cashPct)} of the fund is idle cash`,'Investors pay fees for you to invest. Put it to work.']);
   let low=f.investors.filter(i=>i.sat<40);if(low.length)w.push(['amber',`${low.length} investor${low.length>1?'s are':' is'} uneasy`,'Send a quarterly letter, perform, or cut fees.']);
-  if(E.fundAum(s)>=tier.cap*.9)w.push(['blue','The fund is near capacity',`A ${tier.name.toLowerCase()} team can manage ${compact(tier.cap)}. Upgrade from the Firm tab to take more money.`]);
+  if(E.fundAum(s)>=tier.cap*.9)w.push([E.fundAum(s)>=tier.cap*.97?'amber':'blue',E.fundAum(s)>=tier.cap*.97?'The fund is full':'The fund is near capacity',E.fundAum(s)>=tier.cap*.97?`A ${tier.name.toLowerCase()} team can manage ${compact(tier.cap)}, and your own stake counts toward that. Outside investors cannot add money until you upgrade the platform on the Firm tab.`:`A ${tier.name.toLowerCase()} team can manage ${compact(tier.cap)}. Upgrade from the Firm tab to take more money.`]);
   return w;
 }
 function perfTable(p){
@@ -966,6 +926,7 @@ function fundOverview(f){
   let aum=E.fundValue(s),t=E.fundTrack(s),own=f.ownerShare*aum,out=aum-own,h=E.fundHealth(s),hist=f.history||[];
   let cum=[1];for(const x of hist)cum.push(cum.at(-1)*(1+(x.net??0)));
   let o=metricGrid([['Assets under management',money(aum)],['Your stake',money(own)+' · '+pct(f.ownerShare)],['Outside investors',money(out)+' · '+f.investors.length],['Value per unit',(f.nav||1).toFixed(3)],['Firm cash',money(f.firm.cash)]]);
+  o+=flowsCard(true);
   let ws=fundWarnings(f);
   if(ws.length)o+=`<div class="card" style="margin-top:12px"><h2>Needs attention</h2>${ws.map(([k,a,b])=>`<div class="item"><span class="pill ${k==='blue'?'blue':k}">${k==='red'?'Urgent':k==='amber'?'Watch':'Info'}</span> <b>${esc(a)}</b><br><small class="muted">${esc(b)}</small></div>`).join('')}</div>`;
   o+=`<div class="dash" style="margin-top:12px"><div class="card"><div class="card-h"><h2>Track record, net of fees</h2><small class="muted">${monthsLabel(t.months)}</small></div>${hist.length>=2?chart(cum.map(v=>(v-1)*100),{fmt:'num',size:'sm'}):'<p class="muted">Performance appears after the first month-end. Investors judge you on this record.</p>'}
@@ -985,9 +946,21 @@ function fundIdx(dir,all){
 }
 function fundRaise(){let t=+$('fraise').value;if(!Number.isFinite(t)||t<=0)return toast('Enter a target','How much cash should the fund hold?','warn');let r=E.fundRaiseCash(s,t);fundNote=r.text;if(r.ok)E.tick(s);render()}
 /* ----- investors ----- */
+function flowsCard(brief){
+  let fl=E.fundFlows(s);if(!fl)return '';
+  const kindLbl={new:'New investor',add:'Added money',out:'Redeemed'};
+  let rows=[['Last 30 days',fl.month],['Last quarter',fl.quarter],['Last 12 months',fl.year],['Since launch',fl.all]];
+  const cell=(n,a)=>n?`${money(a)} <small class="muted">· ${n}</small>`:'<span class="muted">—</span>';
+  let tbl=table(['Period','New investors','Added by existing','Redeemed','Net flow'],rows.map(([l,r])=>[l,cell(r.newN,r.newAmt),cell(r.addN,r.addAmt),r.outN?`<span class="loss">−${money(r.outAmt)}</span> <small class="muted">· ${r.outN}</small>`:'<span class="muted">—</span>',`<b class="${cls(r.net)}">${signed(r.net)}</b>`]));
+  if(brief)return `<div class="card" style="margin-top:12px"><div class="card-h"><h2>Investor money in and out</h2><small class="muted">Deposits and withdrawals, not market gains</small></div>${metricGrid([['New investors, 30 days',fl.month.newN?money(fl.month.newAmt)+' · '+fl.month.newN:'None'],['Added by existing, 30 days',fl.month.addN?money(fl.month.addAmt):'None'],['Redeemed, 30 days',fl.month.outN?money(fl.month.outAmt):'None'],['Net flow, 12 months',`<span class="${cls(fl.year.net)}">${signed(fl.year.net)}</span>`]])}<div class="actions" style="margin-top:8px">${btn('Open investors',"fundTab='Investors';render()")}</div></div>`;
+  let rec=fl.recent.length?`<h3>Recent activity</h3>`+table(['Date','Investor','Type','Amount'],fl.recent.map(x=>[dateLabel(x.day),esc(x.name),kindLbl[x.kind],`<span class="${x.kind==="out"?"loss":"gain"}">${x.kind==='out'?'−':'+'}${money(x.amt)}</span>`])):'';
+  let top=fl.year.top?`<small class="muted">Largest new investor in the last 12 months: ${esc(fl.year.top.name)}, ${money(fl.year.top.amt)}.</small>`:'';
+  return `<div class="card" style="margin-top:12px"><div class="card-h"><h2>Investor money in and out</h2><small class="muted">Deposits and withdrawals, not market gains${fl.legacy?' · earlier add-ons and redemptions were not recorded':''}</small></div>${tbl}${top}${rec}</div>`;
+}
 function fundInvestors(f){
   let nav=f.nav||1,out='';
   out+=metricGrid([['Investors',f.investors.length],['Outside money',money(f.investors.reduce((v,i)=>v+i.units*nav,0))],['Your units',pct(f.ownerShare)],['Fund status',f.open?'Open to new money':'Closed'],['Pending redemptions',f.redemptions.length]]);
+  out+=flowsCard(false);
   out+=`<div class="actions" style="margin:12px 0">${btn('Write quarterly letter','fundLetterNow()',!f.investors.length,true)}${btn(f.open?'Close to new investors':'Reopen to investors','fundToggleOpen()')}</div>`;
   if(f.redemptions.length)out+=`<h2>Redemption notices</h2>`+table(['Investor','Withdrawing','Due'],f.redemptions.map(r=>{let i=f.investors.find(x=>x.id===r.invId);return [esc(i?.name||'Former investor'),i?money(i.units*nav*r.share):'—',dateLabel(r.due)]}));
   out+=`<h2 style="margin-top:18px">Your investors</h2>`;
@@ -1004,8 +977,6 @@ function fundApplyFees(){
   if($('fmgmt').value===''||$('fperf').value===''||!Number.isFinite(m)||!Number.isFinite(p))return toast('Fees not changed','Enter both fees as percentages, for example 1.5 and 10.','warn');
   let r=E.fundSetFees(s,m,p);if(!r.ok)return toast('Fees not changed',r.text,'warn');fundNote=r.text;toast('Fees updated',r.text,'info');render();
 }
-function fundMarketNow(key){let r=E.fundMarket(s,key);if(!r.ok)return toast('Not available',r.text,'warn');fundNote=r.text;E.tick(s,'rest',r.days||1);render()}
-function fundPitchNow(id){let r=E.fundPitch(s,id);if(!r.ok)return toast('Not yet',r.text,'warn');fundNote=r.text;E.tick(s,'rest',r.days||1);render()}
 function typeGate(f,t){
   let aum=E.fundAum(s),m=E.fundTrack(s).months;
   if(m<t.track)return `${t.track} months of track record`;
@@ -1014,20 +985,6 @@ function typeGate(f,t){
   if(t.tier===3&&!(aum>=8e6&&f.team>=2))return 'An $8M fund and the Institutional team';
   if(t.tier===3&&E.complianceNeeded(s,f)&&!E.hasCompliance(s,f))return 'A compliance and operations officer';
   return '';
-}
-function fundFundraising(f){
-  let out='',t=E.fundTrack(s),a=E.fundAppeal(s,'Wealthy individual'),ci=s.costIndex||1;
-  let verdict=a.score>=.55?'Strong':a.score>=.35?'Decent':a.score>=.18?'Modest':'Weak';
-  out+=`<div class="dash"><div class="card"><div class="card-h"><h2>Your pitch</h2><span class="pill ${a.score>=.35?'':'amber'}">${verdict}</span></div>${row('Track record',t.months<3?'Too early to judge':signed(t.alpha,pct)+' versus the market')}${row('Reputation',E.repTier(s.reputation||0))}${row('Fees',a.feeScore>=.85?'Attractive':a.feeScore>=.55?'Competitive':'Expensive')}${row('Extras',[f.deck?'Pitch deck':'',f.rated?'Rated':'',(f.audited||-999)>s.day-400?'Audited':''].filter(Boolean).join(', ')||'None yet')}<p class="muted" style="font-size:12.5px">A fund with a short record can still raise small amounts from people who know you. Larger investors need history, assets and a credible team.</p></div>
-  <div class="card"><h2>Fees</h2><div class="actions"><label>Management fee % <small class="muted">0 to 3</small><input id="fmgmt" type="number" min="0" max="3" step="any" value="${(f.mgmtFee*100).toFixed(2)}"></label><label>Performance fee % <small class="muted">0 to 30</small><input id="fperf" type="number" min="0" max="30" step="any" value="${(f.perfFee*100).toFixed(0)}"></label></div><div class="actions">${btn('Apply fees','fundApplyFees()',false,true)}</div><p class="muted" style="font-size:12.5px">The management fee is charged yearly on outside money. The performance fee is charged quarterly on gains above the high-water mark. Typical funds charge 1 to 2% and 10 to 20%. Raising fees upsets current investors and scares off new ones.</p></div></div>`;
-  out+=`<h2 style="margin-top:18px">Who could invest</h2>`+table(['Investor type','Typical check','Needs','Appeal'],E.INVESTOR_TYPES.map(tp=>{let g=typeGate(f,tp),ap=E.fundAppeal(s,tp.type).score;return [esc(tp.type),compact(tp.min*ci)+' – '+compact(tp.max*ci),g?`<span class="muted">${esc(g)}</span>`:'<span class="pill">Open</span>',g?'—':ap>=.5?'High':ap>=.3?'Medium':'Low']}));
-  out+=`<h2 style="margin-top:18px">Marketing</h2><p class="muted" style="margin-top:0">The firm pays for marketing from its own cash (${money(f.firm.cash)}). Campaigns produce leads you then pitch.</p><div class="acts">${E.fundMarketInfo(s).map(m=>`<button class="act" ${m.ok?'':'disabled'} onclick="fundMarketNow('${m.key}')"><b>${esc(m.label)}</b><small>${m.cost?money(m.cost)+' · ':'Free · '}${esc(m.ok?m.desc:m.why)}</small></button>`).join('')}</div>`;
-  let pros=f.prospects.slice().sort((a,b)=>b.day-a.day);
-  out+=`<h2 style="margin-top:18px">Pipeline</h2>`+(pros.length?table(['Prospect','Type','Could invest','Source','Status',''],pros.map(p=>{let act=p.status==='Lead'||(p.status==='Reviewing'&&p.due<=s.day)?btn('Send pitch',`fundPitchNow(${p.id})`,false,true):p.status==='Pitched'?`<small class="muted">Answer by ${dateLabel(p.due)}</small>`:p.status==='Reviewing'?`<small class="muted">Back on ${dateLabel(p.due)}</small>`:'';return [esc(p.name),esc(p.type),'up to '+money(p.capacity),esc(p.source),`<span class="pill ${p.status==='Committed'?'':p.status==='Passed'?'red':'gray'}">${p.status==='Committed'?'Invested '+money(p.amount||0):p.status}</span>`,act]})):'<p class="muted">No prospects yet. Run a campaign or ask your connections below.</p>');
-  let cons=(s.relations||[]).filter(r=>['family','friend','work','mentor','contact'].includes(r.kind)&&r.bond>=20&&!f.investors.some(i=>i.relId===r.id)).map(r=>({r,k:E.knownFacts(s,r)})).sort((a,b)=>(b.k.wealth??0)-(a.k.wealth??0)||b.r.bond-a.r.bond);
-  out+=`<h2 style="margin-top:18px">Ask your connections</h2><p class="muted" style="margin-top:0">People you know may invest, decline, or start small. Closer relationships say yes more often. Their means are only visible once you know them well.</p>`;
-  out+=cons.length?table(['Person','Relationship','Means',''],cons.slice(0,12).map(({r,k})=>{let cd=(r.cd?.fund??0)>s.day;return [`<button class="link" onclick="openPerson(${r.id})">${esc(r.name)}</button>`,esc(r.role)+' · '+E.bondLabel(r.bond),k.wealth!=null?money(k.wealth):k.band||'Unknown',btn(cd?'Again '+dateLabel(r.cd.fund):'Pitch the fund',`socialAct(${r.id},'fund')`,cd||r.bond<25,false)]})):'<p class="muted">Get to know more people from the People page first.</p>';
-  return out;
 }
 
 /* ----- firm ----- */
@@ -1254,10 +1211,6 @@ function fundPitchAll(){
 }
 function fundMarketNow(key){let r=E.fundMarket(s,key);if(!r.ok)return toast('Not available',r.text,'warn');fundNote=r.text;passTime(r.days||0,'Spent running the campaign');render()}
 function fundRetainerNow(key,on){let r=E.fundRetainer(s,key,!!on);if(!r.ok)return toast('Not possible',r.text,'warn');fundNote=r.text;render()}
-function fundSalesSave(){
-  let r=E.fundSetSales(s,{auto:$('sdAuto').checked,perMonth:+$('sdPer').value,minTicket:+$('sdMin').value,budget:+$('sdBud').value,pause:+$('sdPause').value/100});
-  if(!r.ok)return toast('Not saved',r.text,'warn');fundNote=r.text;toast('Sales desk',r.text,'info');render();
-}
 function fundPaySave(){let r=E.fundSetPay(s,+$('payAmt').value);if(!r.ok)return toast('Not saved',r.text,'warn');fundNote=r.text;toast('Owner pay',r.text,'info');render()}
 function fundAutoCoverNow(){E.autoCover(s,s.fund);fundNote='Coverage reassigned automatically across the team.';render()}
 function fundCloseAsk(){
@@ -1284,18 +1237,6 @@ function pipelineTable(list,kind){
     let age=s.day-p.day,st=kind==='act'?(p.status==='Reviewing'?'<span class="pill">Ready to talk</span>':`<span class="pill blue">${age<=0?'New today':'New · '+age+'d'}</span> <small class="muted">cold in ${Math.max(0,150-age)}d</small>`):kind==='wait'?`Answer by ${dateLabel(p.due)}`:kind==='later'?`Back on ${dateLabel(p.due)}`:`<span class="pill ${p.status==='Committed'?'':'red'}">${p.status==='Committed'?'Invested '+money(p.amount||0):p.status}</span>`;
     return [esc(p.name)+(p.by==='team'?' <small class="muted">· sales desk</small>':''),esc(p.type),'up to '+money(p.capacity),esc(p.source),st,kind==='act'?btn('Send pitch',`fundPitchNow(${p.id})`,false,true):''];
   }));
-}
-function salesDeskCard(f){
-  let q=E.pitchQuota(s,f),sl=E.salesInit(f);
-  if(q<=0)return `<div class="card" style="margin-top:12px"><h2>Sales desk</h2><p class="muted" style="margin:0">Hire a salesperson on the Firm tab and you can hand pitching to them. You set the limits and they do the rest, which matters once the pipeline is bigger than you can handle yourself.</p></div>`;
-  let cap=sl.perMonth>0?sl.perMonth:q;
-  return `<div class="card" style="margin-top:12px"><div class="card-h"><h2>Sales desk</h2><span class="pill ${sl.auto?'':'gray'}">${sl.auto?'Handling pitches':'Manual'}</span></div><p class="muted" style="margin-top:0">Your team can pitch about ${q} prospects a month. Set limits and it works without you: it only contacts leads, never changes your fees or promises anything.</p>
-  <div class="form2"><label class="chk"><input type="checkbox" id="sdAuto" ${sl.auto?'checked':''}> Let the sales desk send pitches for me</label>
-  <label>Most pitches a month <small class="muted">0 means as many as the team can manage (${q})</small><input id="sdPer" type="number" min="0" max="40" value="${sl.perMonth}"></label>
-  <label>Skip prospects who could invest less than ($)<input id="sdMin" type="number" min="0" step="1000" value="${sl.minTicket}"></label>
-  <label>Monthly marketing budget ($) <small class="muted">0 means none</small><input id="sdBud" type="number" min="0" step="500" value="${sl.budget}"></label>
-  <label>Stop pitching when the fund reaches this share of capacity (%)<input id="sdPause" type="number" min="50" max="100" value="${Math.round(sl.pause*100)}"></label></div>
-  <div class="actions">${btn('Save limits','fundSalesSave()',false,true)}</div>${row('Pitched this month',sl.pitched+' of '+cap)}<small class="muted">With a budget set, the team runs the cheapest available campaigns each month from firm cash, keeping 120 days of costs in reserve. Commission on investors it wins is 1% of the commitment.</small></div>`;
 }
 function fundFundraising(f){
   let g=pipelineGroups(f),act=[...g.ready,...g.leads],out='',a=E.fundAppeal(s,'Wealthy individual'),tv=a.tv,ci=s.costIndex||1;

@@ -1,6 +1,13 @@
 # Changelog
 
 ## v0.24 - Firm statements, simpler sales desk, new markets, real estate depth
+- **Investor flows.** New ledger of every deposit and withdrawal. The Investors tab has an "Investor money in and out" table (last 30 days, quarter, 12 months, since launch: new investors, money added by existing investors, redemptions, net flow) with recent activity, and the fund Overview has a short summary. Older saves are seeded from current investors, so earlier add-ons and redemptions are not shown.
+- **Fix: large-investor offers.** The offer is capped at the room the fund really has, and no longer appears when there is none, so the amount offered is the amount invested.
+- **Fix: "Saved" in the year review** no longer shows values like −1906%. It says "Spent more than earned".
+- **Fix: full fund warning.** At 97% of capacity the alert is amber and explains that your own stake counts toward capacity.
+- Removed nine duplicate function definitions from shell.js (the later copies were always the ones running).
+- **No deaths before 75.** Your character can no longer die before age 75 (was 55). The risk curve is unchanged from there, about 2.9% a year at 75 and doubling every 7 years. Other people in the world already could not die before 78.
+- **Fix: fund "Since launch" covered only 10 years.** The table used the last 120 months of history, so after a decade the index and your fund were both measured over a rolling 10-year window. Since launch now spans the whole life of the fund (the index from its launch level, your return from a running total). Older saves estimate your net return from NAV less management fees.
 - **Firm audit and itemised statements.** Every month the firm now produces a statement: management fees, performance fees, other income, then owner pay, salaries, marketing, commissions, retainers, rent, interest and other costs, with opening and closing cash reconciled. An Audit card explains "profitable on paper but losing money": the old "profit at today's size" ignored owner pay, marketing, commissions and retainers, and fees owed by a fully invested fund can pile up unpaid. CSV download included.
 - **Sales desk reworked.** Pitching never stops until you close the fund to outside money. The desk also upsells existing investors who have room. One budget setting, plain-language results.
 - **Fund launch screen redesigned** into clear steps with summary and checks.

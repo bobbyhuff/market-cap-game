@@ -919,7 +919,12 @@ function fundPerf(s){
   let last=(f.history||[]).at(-1),d0=last?last.day:f.founded??0,days=Math.max(0,s.day-d0);
   if(days>0&&f.nav&&f.lastNav){let ret=f.nav/f.lastNav-1,idx=(s.market.index||1000)/Math.max(1e-6,f.lastIndex||s.market.index||1000)-1;h.push({y:calDate(s.day).getUTCFullYear(),net:ret-f.mgmtFee*days/365-(f.perfFee>0&&ret>0?ret*f.perfFee:0),b:idx,partial:true})}
   const comp=(a,k)=>a.reduce((v,x)=>v*(1+x[k]),1)-1,yr=calDate(s.day).getUTCFullYear(),ytd=h.filter(x=>x.y===yr),r12=h.slice(-12);
-  return {ytd:comp(ytd,'net'),ytdBench:comp(ytd,'b'),r12:comp(r12,'net'),r12Bench:comp(r12,'b'),all:comp(h,'net'),allBench:comp(h,'b'),months:h.length,ytdMonths:ytd.length,year:yr};
+  let part=h.length&&h[h.length-1].partial?h[h.length-1]:null,allNet=comp(h,'net'),allBench=comp(h,'b');
+  if(f.history&&(f.history.length>=120||f.cumNet!=null)){
+    let base=f.cumNet??sinceLaunchNetSeed(s,f,f.history);allNet=base*(part?1+part.net:1)-1;
+    if(f.launchIndex>0)allBench=(s.market.index||1000)/f.launchIndex-1;
+  }
+  return {ytd:comp(ytd,'net'),ytdBench:comp(ytd,'b'),r12:comp(r12,'net'),r12Bench:comp(r12,'b'),all:allNet,allBench:allBench,months:h.length,ytdMonths:ytd.length,year:yr};
 }
 function fundTrack(s){
   let f=s.fund,h=f.history||[],net=h.reduce((v,x)=>v*(1+(x.net??0)),1)-1,peak=1,v=1,dd=0;
@@ -1000,7 +1005,17 @@ function fundPitch(s,pid){
 }
 
 function acceptCapacity(s,f,amount){let room=fundTier(f).cap-fundAum(s);return !f.open||room<=0?0:Math.min(amount,room)}
+function logFlow(s,f,kind,amt,inv){(f.flows??=[]).push({day:s.day,kind,amt,id:inv?.id,name:inv?.name||'Investor',type:inv?.type});if(f.flows.length>800)f.flows=f.flows.slice(-800)}
+function flowSeed(f){if(f.flows)return;f.flows=(f.investors||[]).filter(i=>i.invested>0).map(i=>({day:i.since??0,kind:'new',amt:i.invested,id:i.id,name:i.name,type:i.type,legacy:true}))}
+function fundFlows(s){
+  let f=s.fund;if(!f)return null;flowSeed(f);
+  const win=(days)=>{let from=days?s.day-days:-1,r={days,newN:0,newAmt:0,addN:0,addAmt:0,outN:0,outAmt:0,net:0,top:null};
+    for(const x of f.flows){if(x.day<=from)continue;if(x.kind==='new'){r.newN++;r.newAmt+=x.amt;if(!r.top||x.amt>r.top.amt)r.top=x}else if(x.kind==='add'){r.addN++;r.addAmt+=x.amt}else{r.outN++;r.outAmt+=x.amt}}
+    r.net=r.newAmt+r.addAmt-r.outAmt;return r};
+  return {month:win(30),quarter:win(91),year:win(365),all:win(0),recent:f.flows.slice(-12).reverse(),legacy:f.flows.some(x=>x.legacy)};
+}
 function fundSubscribe(s,f,inv,amount){
+  flowSeed(f);logFlow(s,f,(inv.invested||0)>0?'add':'new',amount,inv);
   let units=amount/Math.max(1e-6,fundNav(s));f.cash+=amount;inv.units+=units;inv.invested+=amount;f.flowMonth=(f.flowMonth||0)+amount;syncUnits(f);return units;
 }
 function decideProspect(s,f,p){
@@ -1145,12 +1160,17 @@ const feeUnits=f=>f.investors.reduce((v,i)=>v+(i.nofee?0:i.units),0);
 function cancelOutside(f,units){
   let o=feeUnits(f);if(o<=0||units<=0)return;let k=Math.min(1,units/o);for(const i of f.investors)if(!i.nofee)i.units-=i.units*k;
 }
+// Running since-launch net multiple. The monthly history is capped at 120 entries, so it cannot be recomputed from history alone.
+function sinceLaunchNetSeed(s,f,h){
+  if(h.length<120)return h.reduce((v,x)=>v*(1+(x.net??0)),1);
+  let years=Math.max(0,(s.day-(f.founded??0))/365);return Math.max(.01,(f.nav||1)*Math.pow(1-(f.mgmtFee||0),years));
+}
 function fundMonth(s,f){
   ownerPayMonth(s,f);
   let nav=f.nav,idx=s.market.index||1000;
   let ret=nav/Math.max(1e-6,f.lastNav||1)-1,bench=idx/Math.max(1e-6,f.lastIndex||idx)-1,net=ret-f.mgmtFee/12-(f.perfFee>0&&ret>0?ret*f.perfFee:0);
   let aum=fundValue(s),h=f.history;
-  h.push({day:s.day,nav,index:idx,aum,alpha:ret-bench,ret,net,bench,flow:f.flowMonth||0});f.history=h.slice(-120);f.flowMonth=0;f.lastNav=nav;f.lastIndex=idx;peerMonth(s,f,bench);peerEffects(s,f);
+  f.cumNet??=sinceLaunchNetSeed(s,f,h);f.cumNet*=1+net;h.push({day:s.day,nav,index:idx,aum,alpha:ret-bench,ret,net,bench,flow:f.flowMonth||0});f.history=h.slice(-120);f.flowMonth=0;f.lastNav=nav;f.lastIndex=idx;peerMonth(s,f,bench);peerEffects(s,f);
   firmStatement(s,f);
   eventRandom(s,()=>{
     let top=0,values=Object.entries(f.holdings).map(([id,q])=>q*(s.companies.find(c=>c.id===id)?.price||0));if(aum>0&&values.length)top=Math.max(...values)/aum;
@@ -1184,7 +1204,7 @@ function processRedemptions(s,f){
   for(const r of due){
     let inv=f.investors.find(i=>i.id===r.invId);if(!inv){f.redemptions=f.redemptions.filter(x=>x!==r);continue}
     let nav=fundNav(s),want=inv.units*nav*r.share,paid=Math.min(f.cash,want);
-    if(paid>0){f.cash-=paid;inv.units-=paid/Math.max(1e-6,nav);f.flowMonth=(f.flowMonth||0)-paid;syncUnits(f)}
+    if(paid>0){flowSeed(f);logFlow(s,f,'out',paid,inv);f.cash-=paid;inv.units-=paid/Math.max(1e-6,nav);f.flowMonth=(f.flowMonth||0)-paid;syncUnits(f)}
     if(paid>=want-1){f.redemptions=f.redemptions.filter(x=>x!==r);mail(s,'Redemption paid',`${inv.name} withdrew ${fmt(paid)}.`);if(inv.units*nav<50)f.investors=f.investors.filter(x=>x!==inv)}
     else{r.share=r.share*(1-paid/Math.max(1,want));r.due=s.day+91;inv.sat=clamp(inv.sat-8,0,100);mail(s,'Redemption gated',`${f.name} could only pay ${fmt(paid)} of ${fmt(want)} to ${inv.name}. Raise cash from the Trading tab before the next quarter.`)}
   }
@@ -1217,8 +1237,8 @@ Object.assign(lifeEvents,{
       if(i===0){inv.sat=clamp(inv.sat+10,0,100);return 'The call reassured them.'}
       if(i===1){let g=Math.min(e.gift,f.firm.cash);f.firm.cash-=g;fundMonthExp(f,g,'Investor concessions');f.cash+=g;inv.units+=g/Math.max(1e-6,fundNav(s));syncUnits(f);inv.sat=clamp(inv.sat+18,0,100);return `You credited them ${fmt(g)}. They were grateful.`}
       inv.sat=clamp(inv.sat+3,0,100);return 'A short note helped a little.'}},
-  seedOffer:{weight:1.5,when:s=>!!s.fund&&s.fund.open&&(s.fund.team||0)<3&&fundTrack(s).months>=2,make:s=>{
-    let f=s.fund,amt=roundTo(Math.max(50000,fundAum(s)*(.3+erand(s)*.7)),1000),cut=Math.min(.005,f.mgmtFee);
+  seedOffer:{weight:1.5,when:s=>!!s.fund&&s.fund.open&&(s.fund.team||0)<3&&fundTrack(s).months>=2&&acceptCapacity(s,s.fund,50000)>=50000,make:s=>{
+    let f=s.fund,amt=roundTo(Math.max(50000,Math.min(acceptCapacity(s,f,1e15),fundAum(s)*(.3+erand(s)*.7))),1000),cut=Math.min(.005,f.mgmtFee);
     let oname=freshName(s,()=>epick(s,ORG_A)+' Family Office');return {title:'A large investor makes an offer',oname,text:`${oname} will invest ${fmt(amt)} if you cut your management fee by ${(cut*100).toFixed(2)} points.`,amt,cut,choices:[['Accept the fee cut','New investor with '+fmt(amt)+' · fee falls to '+((f.mgmtFee-cut)*100).toFixed(2)+'%',acceptCapacity(s,f,amt)>0],['Counter with half the cut','About a 55% chance they say yes',true],['Decline','No change',true]],fallback:2}},
     pick:(s,e,i)=>{let f=s.fund;if(i===2)return 'You passed on the offer.';
       if(i===1&&erand(s)>=.55){return 'They declined your counter-offer.'}
@@ -1853,7 +1873,7 @@ function lpDay(s,b,a){
 
 /* ----- life, retirement and the end of the story ----- */
 function mortalityRate(s){
-  let age=ageYears(s);if(age<55)return 0;let h=.004*Math.pow(2,(age-55)/7);
+  let age=ageYears(s);if(age<75)return 0;let h=.004*Math.pow(2,(age-55)/7);
   if(s.insurance?.health)h*=.8;if((s.checkupUntil||0)>s.day)h*=.85;if((s.satisfaction||50)>70)h*=.92;return Math.min(.6,h);
 }
 function legacyOf(s,net){
@@ -1949,7 +1969,7 @@ function researchDesk(s,f){
 }
 
 function v23Day(s){if(s.day%30===0){lpOffersMonth(s);lifeMonth(s)}paybackDay(s)}
-const fund23Api={wealthTier,TIER_NAMES,fundSetSales,fundPitchReady,readyProspects,pitchQuota,salesInit,RETAINERS,retainerInfo,fundRetainer,fundSetPay,fundCloseQuote,fundClose,businessCloseQuote,closeBusiness,LP_CLASSES,lpAccess,lpCommitted,lpNav,lpCommit,lpSell,lpSellQuote,lpRank,lpDiscount,mortalityRate,endGame,retireNow,legacyOf,autoCover,researchDesk,trackView,campScale};
+const fund23Api={wealthTier,TIER_NAMES,fundSetSales,fundPitchReady,readyProspects,pitchQuota,salesInit,RETAINERS,retainerInfo,fundRetainer,fundSetPay,fundCloseQuote,fundClose,businessCloseQuote,closeBusiness,LP_CLASSES,lpAccess,lpCommitted,lpNav,lpCommit,lpSell,lpSellQuote,lpRank,lpDiscount,mortalityRate,fundFlows,endGame,retireNow,legacyOf,autoCover,researchDesk,trackView,campScale};
 /* ---------- v0.24: itemised firm statements and audit ---------- */
 function firmStatement(s,f){
   let fm=f.firm,rev={},exp={};
